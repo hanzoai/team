@@ -35,8 +35,17 @@ const stage = (view: ReactNode) => <Shell>{view}</Shell>
 export const routes: RouteObject[] = [
   { path: '/', element: <Landing /> },
   { path: '/login', element: <Landing /> },
+  { path: '/login/*', element: <Landing /> },
   { path: '/auth', element: <Landing /> },
+  { path: '/auth/*', element: <Landing /> },
   { path: '/auth/callback', element: <Landing /> },
+  { path: '/auth/callback/*', element: <Landing /> },
+  { path: '/oauth', element: <Landing /> },
+  { path: '/oauth/*', element: <Landing /> },
+  { path: '/oauth/callback', element: <Landing /> },
+  { path: '/oauth/callback/*', element: <Landing /> },
+  { path: '/oauth2', element: <Landing /> },
+  { path: '/oauth2/*', element: <Landing /> },
 
   // Hanzo v8.8 Core Workspaces
   { path: '/home', element: stage(<HomeWorkspace />) },

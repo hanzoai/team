@@ -19,6 +19,8 @@ import { gap, paint, round, rung } from '~/theme/theme.ts'
 import { Callback } from './Callback.tsx'
 import { cart, START } from './start.ts'
 
+import { isAuthCallbackPath } from './auth-routing.ts'
+
 const CALLBACK = '/auth/callback'
 const SITE = 'https://hanzo.ai'
 
@@ -226,7 +228,7 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
   const [autoFallback, setAutoFallback] = useState(false)
 
   const inWorkspace =
-    window.location.pathname !== CALLBACK &&
+    !isAuthCallbackPath(window.location.pathname) &&
     window.location.pathname !== START &&
     session === 'in' &&
     (guest || (space !== 'stranger' && space !== 'refused' && space !== 'unknown'))
@@ -260,7 +262,7 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
     })
   }, [session, guest, space, enrolNow, enrolment])
 
-  if (window.location.pathname === CALLBACK) return <Callback />
+  if (isAuthCallbackPath(window.location.pathname)) return <Callback />
   if (window.location.pathname === START) return <Forward to={cart(window.location.search, window.location.origin)} />
   if (session === 'unknown') return <Waiting />
   if (session === 'out') return <Login />

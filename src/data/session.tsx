@@ -249,7 +249,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
       // The callback route renders inside this provider, so the signed-out path
       // would run on top of a code that is being redeemed. Stand down and let
       // `land` own that outcome.
-      if (window.location.pathname.startsWith('/auth/')) return
+      if (window.location.pathname.startsWith('/auth/') || window.location.pathname.startsWith('/oauth/')) return
       if (new URLSearchParams(window.location.search).get('from') === 'logout') {
         asked()
         iam().clearTokens()
@@ -368,7 +368,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const moved = (e: StorageEvent) => {
       if (e.storageArea !== window.localStorage) return
-      if (window.location.pathname.startsWith('/auth/')) return
+      if (window.location.pathname.startsWith('/auth/') || window.location.pathname.startsWith('/oauth/')) return
       const now = window.localStorage.getItem(ACCESS)
       const next = follow(standing, e.key, e.oldValue, now)
       if (next === 'adopt') {
