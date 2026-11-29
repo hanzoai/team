@@ -2,12 +2,17 @@
  * Unified Inbox Workspace (`/inbox`)
  *
  * Hydrated directly from `/v1/team/inbox` with real mark-read, mark-all-read,
- * archive, and deep-link navigation to the triggering channel.
+ * archive, and deep-link navigation to the exact message, thread, or document.
+ * The Approvals view (`?view=approvals`) is the queue of handed-off work waiting
+ * on a reviewer, resolved in place.
  */
 import { ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import { Archive, Check, CheckCheck, Inbox as InboxIcon } from '@hanzogui/lucide-icons-2'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
+
+import { usePendingApprovals } from '~/handoff/store.ts'
+import { ApprovalCard } from '~/inbox/ApprovalCard.tsx'
 
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
@@ -19,12 +24,14 @@ import {
   useWorkspace,
 } from '~/workspace/store.ts'
 
-type FilterTab = 'all' | 'mention' | 'dm' | 'reply'
+type FilterTab = 'all' | 'mention' | 'dm' | 'reply' | 'approvals'
 
 export function InboxWorkspace() {
   const navigate = useNavigate()
   const { attention, inboxUnread, roster, hydrating } = useWorkspace()
-  const [filter, setFilter] = useState<FilterTab>('all')
+  const [searchParams] = useSearchParams()
+  const [filter, setFilter] = useState<FilterTab>(searchParams.get('view') === 'approvals' ? 'approvals' : 'all')
+  const approvals = usePendingApprovals()
 
   const mentionItems = attention.filter((a) => a.reason === 'mention')
   const dmItems = attention.filter((a) => a.reason === 'dm')
@@ -67,6 +74,7 @@ export function InboxWorkspace() {
               { id: 'mention', label: `Mentions (${mentionItems.length})` },
               { id: 'dm', label: `Direct (${dmItems.length})` },
               { id: 'reply', label: `Replies (${replyItems.length})` },
+              { id: 'approvals', label: `Approvals (${approvals.length})` },
             ] as const
           ).map((t) => {
             const active = filter === t.id
@@ -114,7 +122,20 @@ export function InboxWorkspace() {
 
       <ScrollArea flex={1} minH={0}>
         <YStack p={24} gap={12} maxW={780}>
-          {hydrating && visible.length === 0 ? (
+          {filter === 'approvals' ? (
+            approvals.length === 0 ? (
+              <YStack p={24} rounded={14} borderWidth={1} gap={6} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
+                <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
+                  No approvals waiting
+                </SizableText>
+                <SizableText fontSize={12.5} style={{ color: paint.dim }}>
+                  Work handed off with approval required lands here once its deliverable is submitted.
+                </SizableText>
+              </YStack>
+            ) : (
+              approvals.map((rec) => <ApprovalCard key={rec.id} record={rec} />)
+            )
+          ) : hydrating && visible.length === 0 ? (
             <YStack p={20} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
               <SizableText fontSize={13} style={{ color: paint.dim }}>
                 Loading notifications…
@@ -197,23 +218,26 @@ export function InboxWorkspace() {
                     >
                       <Archive size={12} color={paint.mute} />
                     </XStack>
-                    <XStack
-                      {...press(() => {
-                        if (!att.read) void markAttentionRead(att.id)
-                        navigate(att.targetPath)
-                      }, `Open ${att.title}`)}
-                      px={10}
-                      py={5}
-                      rounded={6}
-                      borderWidth={1}
-                      style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
-                      hoverStyle={{ background: paint.hover }}
-                      focusVisibleStyle={ring}
-                    >
-                      <SizableText fontSize={11.5} fontWeight="600" style={{ color: paint.ink }}>
-                        Open →
-                      </SizableText>
-                    </XStack>
+                    {/* An item naming no record would open the page it is on: no button. */}
+                    {att.targetPath !== '/inbox' ? (
+                      <XStack
+                        {...press(() => {
+                          if (!att.read) void markAttentionRead(att.id)
+                          navigate(att.targetPath)
+                        }, `Open ${att.title}`)}
+                        px={10}
+                        py={5}
+                        rounded={6}
+                        borderWidth={1}
+                        style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                        hoverStyle={{ background: paint.hover }}
+                        focusVisibleStyle={ring}
+                      >
+                        <SizableText fontSize={11.5} fontWeight="600" style={{ color: paint.ink }}>
+                          Open →
+                        </SizableText>
+                      </XStack>
+                    ) : null}
                   </XStack>
                 </XStack>
               )

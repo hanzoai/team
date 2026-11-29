@@ -10,7 +10,7 @@
  * transactor plane without requiring a server schema migration.
  */
 import type { Issue, IssuePatch, Status } from '../tracker/board/model.ts'
-import { parseChatSource } from '../tracker/source.ts'
+import { chatSourceHref, parseChatSource } from '../tracker/source.ts'
 
 export type ApprovalState = 'none' | 'pending' | 'approved' | 'changes_requested'
 
@@ -411,6 +411,21 @@ export function applyMention(text: string, candidateName: string): string {
   const insert = `@${candidateName.trim()} `
   if (!active) return text ? `${text.trimEnd()} ${insert}` : insert
   return text.slice(0, active.start) + insert
+}
+
+/**
+ * Where a handoff's deliverable came from: its tracker issue (opened in the
+ * drawer), else the exact chat message it was handed off from.
+ */
+export function handoffOriginHref(record: Pick<HandoffRecord, 'issueId' | 'meta'>): string | undefined {
+  if (record.issueId) return `/issues?issue=${encodeURIComponent(record.issueId)}`
+  const { sourceRoomId, sourceRoomName, sourceMessageId } = record.meta
+  if (!sourceRoomId) return undefined
+  return chatSourceHref({
+    roomId: sourceRoomId,
+    roomName: sourceRoomName ?? '',
+    ...(sourceMessageId ? { messageId: sourceMessageId } : {}),
+  })
 }
 
 /** Convert an Issue with handoff metadata into a `HandoffRecord`, or null if none. */

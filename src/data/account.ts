@@ -155,7 +155,9 @@ export const landOn = (
  * Whether IAM names an org none of the listed spaces belongs to — the sign that
  * the token predates an invite, so a fresh one may list the space asked for.
  */
-export const unseenOrg = (live: readonly Membership[], rows: readonly SpaceRow[]): boolean => {
+export const unseenOrg = (live: readonly Membership[] | unknown, rows: readonly SpaceRow[]): boolean => {
+  // The reply is the server's; a shape this client does not know names no org.
+  if (!Array.isArray(live)) return false
   const known = new Set(rows.map((r) => r.org).filter(Boolean))
-  return live.some((m) => m.org && !known.has(m.org))
+  return (live as Membership[]).some((m) => Boolean(m?.org) && !known.has(m.org))
 }

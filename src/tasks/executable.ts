@@ -15,7 +15,7 @@ import { useSyncExternalStore } from 'react'
 
 import { assignToAgent, getAgentByHandle, runWorkforceAgent } from '../agents/workforce.ts'
 import { sendTeamReply } from '../data/teamRest.ts'
-import { createHandoff } from '../handoff/handoff.ts'
+import { createHandoff, handoffNextAction, type HandoffMeta } from '../handoff/handoff.ts'
 import { addHandoffRecord, submitHandoffDeliverable } from '../handoff/store.ts'
 
 export type ExecutableTaskState = 'ready' | 'assigned' | 'running' | 'done' | 'failed' | 'unavailable'
@@ -133,6 +133,15 @@ export function getExecutableTask(id: string): ExecutableTaskRecord | undefined 
   return records.get(id)
 }
 
+/**
+ * The bot's answer in the originating thread: what it produced, and — because the
+ * work now comes back to a person — who owns it next and what they do.
+ */
+export function runReplyText(runId: string | undefined, summary: string, meta?: HandoffMeta): string {
+  const lead = runId ? `**[run · ${runId}]** ${summary}` : summary
+  return meta ? `${lead}\nNext action: ${handoffNextAction(meta)}` : lead
+}
+
 /** Authorize & delegate an executable checkbox to `@agent`, wiring live Bot execution + Approval Handoff. */
 export function delegateExecutableTask(input: {
   sourceKind: TaskOriginKind
@@ -190,7 +199,7 @@ export function delegateExecutableTask(input: {
   const handoffId = `handoff:${id}`
   const meta = createHandoff({
     owner: { id: targetAgent.id || `agent-${handle}`, name: handle, kind: 'bot' },
-    handedOffBy: input.handedOffBy ?? 'HQ Operator',
+    handedOffBy: input.handedOffBy ?? 'Teammate',
     approvalRequired: input.requireApproval ?? true,
     sourceRoomId: input.sourceKind === 'chat' ? input.sourceId : undefined,
     sourceMessageId: input.sourceMessageId,
@@ -233,13 +242,13 @@ export function delegateExecutableTask(input: {
           updatedAt: Date.now(),
         })
         emit()
-        await submitHandoffDeliverable(handoffId, {
+        const delivered = await submitHandoffDeliverable(handoffId, {
           summary: run.id ? `[${run.id}] ${summary}` : summary,
           artifact: input.sourcePath,
           completedBy: `@${handle}`,
         })
         if (input.sourceKind === 'chat' && input.sourceMessageId && input.spaceUuid) {
-          const replyText = run.id ? `**[run · ${run.id}]** ${summary}` : summary
+          const replyText = runReplyText(run.id, summary, delivered?.meta)
           await sendTeamReply(input.sourceMessageId, { space: input.spaceUuid, text: replyText }).catch(() => undefined)
         }
       })

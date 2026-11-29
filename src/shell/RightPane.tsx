@@ -5,13 +5,14 @@
  *  1. Mattermost's simultaneous `Thread` RHS (real replies from `/v1/team/messages/:id/replies`)
  *  2. Workforce & Members Roster (real humans from `/v1/team/members` & real bots from `/v1/agents`)
  */
-import { hasAccount } from '~/workspace/mappers.ts'
+import { hasAccount, NOT_A_MEMBER } from '~/workspace/mappers.ts'
 import { Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import { ArrowUp, Check, MessagesSquare, X } from '@hanzogui/lucide-icons-2'
 import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
 import { bareAccount } from '~/data/model.ts'
+import { decodeMentionsForDisplay } from '~/data/teamRest.ts'
 import { paint, ring, round, state } from '~/theme/theme.ts'
 import {
   closeThreadPane,
@@ -41,8 +42,15 @@ function resolveAuthor(roster: readonly RosterMember[], authorId: string): Roste
   }
 }
 
-export function RightPane() {
+/**
+ * `full`: the narrow-screen form. There is no column for a pane, so only an open
+ * thread is drawn, over the whole stage, and closing it returns to the room.
+ */
+export function RightPane({ full = false }: { full?: boolean } = {}) {
   const { pathname } = useLocation()
+  // `?thread=<parent>&msg=<reply>` names one reply in the open thread.
+  const [searchParams] = useSearchParams()
+  const focusReply = searchParams.get('thread') ? searchParams.get('msg') : null
   const navigate = useNavigate()
   const { rightPaneMode, activeThread, channels, messages, roster, currentUser, hydrating } = useWorkspace()
   const [replyText, setReplyText] = useState('')
@@ -56,6 +64,7 @@ export function RightPane() {
   if (!onHome && rightPaneMode === 'closed') return null
 
   const showThread = !onHome && rightPaneMode === 'thread' && activeThread !== null
+  if (full && !showThread) return null
   const parentMsg = showThread
     ? messages.find((m) => m.id === activeThread.messageId) ?? null
     : null
@@ -93,11 +102,15 @@ export function RightPane() {
 
     return (
       <YStack
-        width={ASIDE}
+        width={full ? '100%' : ASIDE}
         shrink={0}
         minH={0}
         borderLeftWidth={1}
-        style={{ backgroundColor: paint.aside, borderLeftColor: paint.sidebarRule }}
+        style={{
+          backgroundColor: paint.aside,
+          borderLeftColor: paint.sidebarRule,
+          ...(full ? { position: 'absolute' as const, inset: 0, zIndex: 20 } : {}),
+        }}
         data-testid="mattermost-thread-rhs"
       >
         {/* Thread RHS Header */}
@@ -176,7 +189,16 @@ export function RightPane() {
                 {parentMsg.replies.map((rep) => {
                   const repAuthor = resolveAuthor(roster, rep.authorId)
                   return (
-                    <XStack key={rep.id} gap={8} items="flex-start">
+                    <XStack
+                      key={rep.id}
+                      gap={8}
+                      items="flex-start"
+                      p={4}
+                      rounded={6}
+                      data-testid={`thread-reply-${rep.id}`}
+                      data-focused={rep.id === focusReply ? 'true' : undefined}
+                      style={{ backgroundColor: rep.id === focusReply ? paint.rowActive : 'transparent' }}
+                    >
                       <MemberPortrait member={repAuthor} size={24} />
                       <YStack flex={1} minW={0} gap={2}>
                         <XStack items="center" gap={6}>
@@ -188,7 +210,7 @@ export function RightPane() {
                           </SizableText>
                         </XStack>
                         <SizableText fontSize={12.5} lineHeight={18} style={{ color: paint.fg }}>
-                          {rep.body}
+                          {decodeMentionsForDisplay(rep.body, roster)}
                         </SizableText>
                       </YStack>
                     </XStack>
@@ -401,7 +423,7 @@ function RosterRow({
 }) {
   return (
     <XStack
-      {...press(onPress, `${member.name} · ${member.activity}`)}
+      {...(hasAccount(member) ? press(onPress, `${member.name} · ${member.activity}`) : { 'aria-disabled': true })}
       px={9}
       py={7}
       rounded={10}
@@ -439,7 +461,7 @@ function RosterRow({
           ) : null}
         </XStack>
         <SizableText fontSize={11.5} style={{ color: paint.dim }} numberOfLines={1}>
-          {member.activity || (member.bot ? `@${member.handle}` : member.presence)}
+          {hasAccount(member) ? member.activity || (member.bot ? `@${member.handle}` : member.presence) : NOT_A_MEMBER}
         </SizableText>
       </YStack>
     </XStack>

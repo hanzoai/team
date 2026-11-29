@@ -7,7 +7,7 @@
  * - Humans & AI Agents: `GET /v1/team/members`, `GET /v1/agents`, `GET /v1/bot/members`
  * - Create Bot (`POST /v1/agents`), Run Bot (`POST /v1/agents/:id/run`), Delete Bot (`DELETE /v1/agents/:id`)
  */
-import { hasAccount } from '~/workspace/mappers.ts'
+import { hasAccount, NOT_A_MEMBER } from '~/workspace/mappers.ts'
 import { ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import {
   Bot,
@@ -365,7 +365,7 @@ export function OfficeWorkspace() {
                     <MemberDeskCard
                       key={member.id}
                       member={member}
-                      onChat={() => void openChatWith(member)}
+                      onChat={hasAccount(member) ? () => void openChatWith(member) : undefined}
                       onWave={() => void sendPing(member, 'wave')}
                       onKnock={() => void sendPing(member, 'knock')}
                       onRun={
@@ -475,14 +475,14 @@ export function OfficeWorkspace() {
                 </SizableText>
               ) : (
                 bots.map((b) => (
-                  <XStack key={b.id} {...press(() => void openChatWith(b), `Chat with @${b.handle}`)} px={8} py={6} rounded={7} items="center" gap={7} hoverStyle={{ background: paint.rowHover }}>
+                  <XStack key={b.id} {...(hasAccount(b) ? press(() => void openChatWith(b), `Chat with @${b.handle}`) : { 'aria-disabled': true })} px={8} py={6} rounded={7} items="center" gap={7} hoverStyle={{ background: paint.rowHover }}>
                     <MemberPortrait member={b} size={22} />
                     <YStack flex={1} minW={0}>
                       <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }} numberOfLines={1}>
                         {`@${b.handle}`}
                       </SizableText>
                       <SizableText fontSize={10.5} style={{ color: paint.dim }} numberOfLines={1}>
-                        {b.model || 'Agent'}
+                        {hasAccount(b) ? b.model || 'Agent' : NOT_A_MEMBER}
                       </SizableText>
                     </YStack>
                   </XStack>

@@ -111,6 +111,7 @@ export interface AttentionItem {
   avatar?: string
   title: string
   subtitle: string
+  /** The record the notification is about; the inbox itself when the backend names none (an assignment). */
   targetPath: string
   channelId?: string
   threadId?: string

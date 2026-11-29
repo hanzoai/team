@@ -24,7 +24,6 @@ import { press } from '~/shell/press.ts'
 import { chatMaxWidthCssFor, useTeamSettings } from '~/settings/preferences.ts'
 import { detectComposerExecutableHint } from '~/tasks/executable.ts'
 import { paint, ring } from '~/theme/theme.ts'
-import { localBoardSource } from '~/workspace/board.ts'
 import {
   joinVoiceRoom,
   sendWorkspaceMessage,
@@ -51,10 +50,13 @@ export function PowerComposer({
   roomId,
   roomName,
   isDm = false,
+  onIssue,
 }: {
   roomId: string
   roomName: string
   isDm?: boolean
+  /** `/issue <title>` opens the new-issue form; absent while there is no board to file into. */
+  onIssue?: (title: string) => void
 }) {
   const { roster, composerModel } = useWorkspace()
   const { settings, chat } = useTeamSettings()
@@ -85,10 +87,8 @@ export function PowerComposer({
       setText('')
       return
     }
-    if (clean.startsWith('/issue')) {
-      const title = clean.replace(/^\/issue\s*/, '').trim() || 'Follow-up engineering task'
-      void localBoardSource.add?.('todo', title)
-      void sendWorkspaceMessage(roomId, `Created tracker issue: **${title}**`)
+    if (onIssue && clean.startsWith('/issue')) {
+      onIssue(clean.replace(/^\/issue\s*/, '').trim())
       setText('')
       return
     }

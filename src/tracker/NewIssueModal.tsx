@@ -138,6 +138,7 @@ export function NewIssueModal({
       p={16}
     >
       <YStack
+        data-testid="new-issue-modal"
         width="100%"
         maxW={520}
         rounded={round.card}
@@ -159,6 +160,11 @@ export function NewIssueModal({
             <SizableText fontSize={rung.body} fontWeight="700" color="$ink">
               Create New Issue
             </SizableText>
+            {sourceLink ? (
+              <SizableText fontSize={rung.chip} color="$soft" numberOfLines={1}>
+                {`From ${sourceLink.roomName}`}
+              </SizableText>
+            ) : null}
           </XStack>
           <Button variant="ghost" size="icon-sm" aria-label="Close modal" onPress={onClose}>
             <X size={15} color="$soft" />

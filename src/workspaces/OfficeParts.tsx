@@ -20,6 +20,7 @@ import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
 import { paint, ring, round, state } from '~/theme/theme.ts'
 import type { RosterMember } from '~/workspace/store.ts'
+import { NOT_A_MEMBER } from '~/workspace/mappers.ts'
 
 export function LiveRoomCard({
   testId,
@@ -137,7 +138,8 @@ export function MemberDeskCard({
   onDelete,
 }: {
   member: RosterMember
-  onChat: () => void
+  /** Absent for a row with no account: nothing to open a chat with. */
+  onChat?: () => void
   onWave: () => void
   onKnock: () => void
   onRun?: () => void
@@ -269,6 +271,7 @@ export function MemberDeskCard({
       </SizableText>
 
       <XStack items="center" gap={5}>
+        {onChat ? (
         <XStack
           {...press(onChat, `Chat with ${member.name}`)}
           flex={1}
@@ -287,6 +290,11 @@ export function MemberDeskCard({
             Chat
           </SizableText>
         </XStack>
+        ) : (
+          <SizableText flex={1} fontSize={11} style={{ color: paint.dim }}>
+            {NOT_A_MEMBER}
+          </SizableText>
+        )}
 
         {onRun ? (
           <XStack

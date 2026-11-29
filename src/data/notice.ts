@@ -108,11 +108,6 @@ export const placeIndex = async (
   return index
 }
 
-export const places = async (plane: Plane, space: string): Promise<Map<string, string>> => {
-  const index = await placeIndex(plane, space)
-  return new Map([...index.entries()].map(([k, v]) => [k, v.label]))
-}
-
 /** Reading one. The flag is the platform's own, so every surface agrees. */
 export const see = (plane: Plane, by: string, notice: Notice) =>
   plane.write(update(notice, by, { isViewed: true }))

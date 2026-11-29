@@ -13,17 +13,19 @@ import {
   Code2,
   Copy,
   MessageSquare,
-  MoreHorizontal,
   Pin,
   Play,
   Rocket,
+  Send,
   SmilePlus,
   SquareCheck,
 } from '@hanzogui/lucide-icons-2'
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
-import { decodeMentionsForDisplay } from '~/data/teamRest.ts'
+import { decodeMentionsForDisplay, mentionHref } from '~/data/teamRest.ts'
+import { handoffNextAction } from '~/handoff/handoff.ts'
+import { useHandoffs } from '~/handoff/store.ts'
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
 import {
@@ -34,7 +36,6 @@ import {
   useExecutableTasks,
 } from '~/tasks/executable.ts'
 import { paint, ring, round, state } from '~/theme/theme.ts'
-import { localBoardSource } from '~/workspace/board.ts'
 import {
   approveDeployRelease,
   dismissFailedMessage,
@@ -90,7 +91,12 @@ function parseBodyBlocks(body: string): ContentBlock[] {
   return out
 }
 
-function renderFormattedLine(line: string, renderMath = true): ReactNode[] {
+/** One line of prose. `openMention` makes an `@handle` that names someone pressable. */
+function renderFormattedLine(
+  line: string,
+  renderMath = true,
+  openMention?: (handle: string) => (() => void) | undefined,
+): ReactNode[] {
   if (!renderMath) {
     return [<SizableText key={0} fontSize={13.5} style={{ color: paint.fg }}>{line}</SizableText>]
   }
@@ -143,8 +149,15 @@ function renderFormattedLine(line: string, renderMath = true): ReactNode[] {
       )
     }
     if (part.startsWith('@') && part.length > 1) {
+      const open = openMention?.(part)
       return (
-        <SizableText key={idx} fontSize={13.5} fontWeight="600" style={{ color: paint.alert }}>
+        <SizableText
+          key={idx}
+          fontSize={13.5}
+          fontWeight="600"
+          style={{ color: paint.alert }}
+          {...(open ? { ...press(open, `Open ${part}`), hoverStyle: { textDecorationLine: 'underline' } } : {})}
+        >
           {part}
         </SizableText>
       )
@@ -164,6 +177,9 @@ export function MessageCard({
   roomLabel,
   density = 'cozy',
   renderMath = true,
+  focused = false,
+  onCreateIssue,
+  onHandoff,
 }: {
   message: ChatMessageItem
   author: RosterMember
@@ -171,22 +187,27 @@ export function MessageCard({
   roomLabel: string
   density?: 'cozy' | 'compact'
   renderMath?: boolean
+  /** This is the message a link (`?msg=` / `?thread=`) asked for. */
+  focused?: boolean
+  /** Open the new-issue form for this message; absent while there is no board to file into. */
+  onCreateIssue?: (message: ChatMessageItem) => void
+  /** Open the handoff form with this message as the brief. */
+  onHandoff: (message: ChatMessageItem) => void
 }) {
   const navigate = useNavigate()
   const { currentUser, activeSpaceUuid } = useWorkspace()
   const [hovered, setHovered] = useState(false)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [diffOpen, setDiffOpen] = useState(false)
-  const [issueCreated, setIssueCreated] = useState(false)
   const execTasks = useExecutableTasks()
+  const handoffs = useHandoffs()
+  const openMention = (handle: string) => {
+    const to = mentionHref(handle, roster)
+    return to ? () => navigate(to) : undefined
+  }
   const displayBody = decodeMentionsForDisplay(message.body, roster)
   const blocks = parseBodyBlocks(displayBody)
   const isCompact = density === 'compact'
-
-  const handleCreateIssue = () => {
-    void localBoardSource.add?.('todo', message.body.split('\n')[0]?.slice(0, 72) || 'Follow-up from chat')
-    setIssueCreated(true)
-  }
 
   return (
     <XStack
@@ -197,8 +218,9 @@ export function MessageCard({
       gap={isCompact ? 8 : 11}
       items="flex-start"
       position="relative"
-      style={{ backgroundColor: hovered ? paint.rowHover : 'transparent' }}
+      style={{ backgroundColor: focused ? paint.rowActive : hovered ? paint.rowHover : 'transparent' }}
       data-testid={`message-row-${message.id}`}
+      data-focused={focused ? 'true' : undefined}
     >
       <YStack pt={isCompact ? 1 : 2}>
         <MemberPortrait member={author} size={isCompact ? 22 : 34} speaking={Boolean(author.speaking)} />
@@ -249,7 +271,7 @@ export function MessageCard({
             if (b.kind === 'prose') {
               return (
                 <SizableText key={idx} fontSize={isCompact ? 13 : 13.5} lineHeight={isCompact ? 18 : 20} style={{ color: paint.fg }}>
-                  {renderFormattedLine(b.lines[0] ?? '', renderMath)}
+                  {renderFormattedLine(b.lines[0] ?? '', renderMath, openMention)}
                 </SizableText>
               )
             }
@@ -333,6 +355,7 @@ export function MessageCard({
             if (!parsed) return null
             const taskKey = executableTaskKey('chat', message.roomId, parsed.agentHandle, parsed.title)
             const stored = execTasks.find((r) => r.id === taskKey)
+            const handoff = stored ? handoffs.find((h) => h.id === `handoff:${taskKey}`) : undefined
             const done = stored ? stored.state === 'done' : parsed.checked
             const running = stored?.state === 'running'
             const failedOrUnavail = stored?.state === 'failed' || stored?.state === 'unavailable'
@@ -451,6 +474,11 @@ export function MessageCard({
                     ) : null}
                   </XStack>
                 </XStack>
+                {handoff ? (
+                  <SizableText data-testid="exec-task-handoff" fontSize={11.5} style={{ color: paint.dim }}>
+                    {`Owner ${handoff.meta.owner.kind === 'bot' ? `@${handoff.meta.owner.name}` : handoff.meta.owner.name} · Next action: ${handoffNextAction(handoff.meta)}`}
+                  </SizableText>
+                ) : null}
                 {stored?.error ? (
                   <SizableText fontSize={11.5} style={{ color: paint.alert }}>
                     {stored.error}
@@ -674,7 +702,7 @@ export function MessageCard({
         ) : null}
       </YStack>
 
-      {/* Hover Action Bar (`😀 React`, `🧵 Reply in thread`, `📌 Pin`, `☑️ Create Issue`, `⋯`) */}
+      {/* Hover Action Bar (`😀 React`, `🧵 Reply in thread`, `📌 Pin`, `☑️ Create task`, `➤ Hand off`) */}
       {hovered ? (
         <XStack
           position="absolute"
@@ -698,11 +726,13 @@ export function MessageCard({
           <HoverIconBtn label="Pin message" onPress={() => togglePinMessage(message.id)}>
             <Pin size={13} color={message.pinned ? paint.ink : paint.mute} />
           </HoverIconBtn>
-          <HoverIconBtn label={issueCreated ? 'Issue created' : 'Create Issue'} onPress={handleCreateIssue}>
-            <SquareCheck size={13} color={issueCreated ? paint.speaking : paint.mute} />
-          </HoverIconBtn>
-          <HoverIconBtn label="More actions" onPress={() => openThreadPane(message.roomId, message.id)}>
-            <MoreHorizontal size={13} color={paint.mute} />
+          {onCreateIssue ? (
+            <HoverIconBtn label="Create task" onPress={() => onCreateIssue(message)}>
+              <SquareCheck size={13} color={paint.mute} />
+            </HoverIconBtn>
+          ) : null}
+          <HoverIconBtn label="Hand off work" onPress={() => onHandoff(message)}>
+            <Send size={13} color={paint.mute} />
           </HoverIconBtn>
         </XStack>
       ) : null}

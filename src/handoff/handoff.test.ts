@@ -10,6 +10,7 @@ import {
   formatHandoff,
   handoffChatMessage,
   handoffFromIssue,
+  handoffOriginHref,
   handoffLabels,
   handoffNextAction,
   issueHandoffPatch,
@@ -343,4 +344,20 @@ test('parseHandoff defaults legacy deliverable missing version to 1', () => {
   const raw = `Legacy task body\n\n<!-- hanzo:handoff:v1 ${JSON.stringify(legacyPayload)} -->`
   const decoded = parseHandoff(raw)
   assert.equal(decoded.handoff?.deliverable?.version, 1)
+})
+
+test('handoffOriginHref opens the issue itself, or the exact chat message it came from', () => {
+  const meta = createHandoff({
+    owner: devBot,
+    handedOffBy: 'Zach',
+    approvalRequired: true,
+    sourceRoomId: 'ch-1',
+    sourceRoomName: '#general',
+    sourceMessageId: 'm-9',
+    now: 1,
+  })
+  assert.equal(handoffOriginHref({ issueId: 'iss-7', meta }), '/issues?issue=iss-7')
+  assert.equal(handoffOriginHref({ meta }), '/chat/ch-1?msg=m-9')
+  const { sourceRoomId: _room, ...roomless } = meta
+  assert.equal(handoffOriginHref({ meta: roomless }), undefined)
 })
