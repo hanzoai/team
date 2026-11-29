@@ -33,22 +33,22 @@ const ProjectRoot = () => {
 
 const Landing = () => <Navigate to={launchPathFor(readTeamSettings().defaultLaunchView)} replace />
 
-/** What was last said about an invite link that named a space this person is not in: said once. */
+/** What a landing link did, said once however many stages mount after it. */
 let said: string | null = null
 
-const Astray = () => {
-  const { astray } = useSpace()
+const LinkNotice = () => {
+  const { notice } = useSpace()
   useEffect(() => {
-    if (!astray || astray === said) return
-    said = astray
-    toast.error(astray, { duration: 15_000 })
-  }, [astray])
+    if (!notice || notice === said) return
+    said = notice
+    toast(notice, { duration: 10_000 })
+  }, [notice])
   return null
 }
 
 const stage = (view: ReactNode) => (
   <Shell>
-    <Astray />
+    <LinkNotice />
     {view}
   </Shell>
 )

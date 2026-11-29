@@ -1,14 +1,15 @@
 /**
- * Invite someone into the open space — the account plane's `sendInvite`, and
+ * Add someone to the open space — the account plane's `sendInvite`, and
  * nothing standing in for it.
  *
- * The grant is immediate: the server writes the membership as it answers, so
- * there is no pending invitation, nothing that expires, and nothing to accept.
- * What the inviter shares afterwards is a link that opens THIS space for the
- * invitee (`landingLink`), through sign-in if they have to sign in first.
+ * Despite the verb's name nothing is sent: the server writes the membership
+ * as it answers, idempotently, so there is no pending invitation, no email,
+ * nothing that expires and nothing to resend. The person is ADDED, and what
+ * the adder shares afterwards is a link that opens THIS space for them
+ * (`landingLink`), through sign-in if they have to sign in first.
  */
 import { Button, SizableText, XStack, YStack } from '@hanzo/ui'
-import { Check, Copy, RotateCw } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { useState } from 'react'
 
 import { INVITE_ROLES, invite, landingLink, mayInvite, type InviteRole, type Invited } from '~/data/account.ts'
@@ -16,7 +17,7 @@ import { useSession } from '~/data/session.tsx'
 import { useSpace } from '~/data/space.tsx'
 import { paint, round, rung } from '~/theme/theme.ts'
 import { useWorkspace } from '~/workspace/store.ts'
-import { askers, inviteRequest, remember, ROLE_LABEL } from './invite.ts'
+import { askers, inviteRequest, ROLE_LABEL } from './invite.ts'
 import { SettingsRow, SettingsSectionCard, SettingsSelect } from './settingsPrimitives.tsx'
 
 const ROLE_OPTIONS = INVITE_ROLES.map((id) => ({ id, label: ROLE_LABEL[id] }))
@@ -47,11 +48,21 @@ export function InviteSection() {
   const [copied, setCopied] = useState(false)
 
   const name = current?.name ?? 'this space'
-  const title = `Invite to ${name}`
+  const title = `Add people to ${name}`
   if (guest || standing !== 'in' || !current) {
     return (
-      <SettingsSectionCard title="Invite people">
-        <SettingsRow last title="Sign in to invite" description="Invites go into a live space; a local workspace has no one to invite." />
+      <SettingsSectionCard title="Add people">
+        <SettingsRow last title="Sign in to add people" description="People are added to a live space; a local workspace has no one to add." />
+      </SettingsSectionCard>
+    )
+  }
+
+  // The credential has not stated a role yet: say so, rather than flash the
+  // non-admin answer at an owner whose socket is still opening.
+  if (held === null) {
+    return (
+      <SettingsSectionCard title={title}>
+        <SettingsRow last title={`Checking your role in ${name}…`} />
       </SettingsSectionCard>
     )
   }
@@ -62,14 +73,14 @@ export function InviteSection() {
       <SettingsSectionCard title={title}>
         <SettingsRow
           last
-          title="Only an owner or admin of this space can invite"
-          description={who.length ? `Ask ${who.join(', ')} to invite them.` : 'Ask an owner or admin of this space to invite them.'}
+          title="Only an owner or admin of this space can add people"
+          description={who.length ? `Ask ${who.join(', ')} to add them.` : 'Ask an owner or admin of this space to add them.'}
         />
       </SettingsSectionCard>
     )
   }
 
-  const send = async (to: string, as: string) => {
+  const add = async (to: string, as: string) => {
     const ask = inviteRequest(to, as, current.url)
     if (!ask.ok) {
       setRefusal(ask.reason)
@@ -79,7 +90,7 @@ export function InviteSection() {
     setRefusal(null)
     try {
       const granted = await invite(ask.email, ask.role, ask.workspaceUrl)
-      setSent((prev) => remember(prev, granted))
+      setSent((prev) => [granted, ...prev.filter((s) => s.invited !== granted.invited)])
       setEmail('')
     } catch (e) {
       // The server's own words: a Denied carries its message verbatim.
@@ -99,19 +110,21 @@ export function InviteSection() {
   return (
     <SettingsSectionCard
       title={title}
-      description="Adds a person who already has a Hanzo account in this org. They are a member the moment you send — there is no pending invitation."
+      description="Adds a person who already has a Hanzo account in this org to this space now. No email is sent — share the link so they land here."
     >
       <SettingsRow title="Email and role" last={sent.length === 0}>
         <XStack gap={8} items="center" flexWrap="wrap" data-testid="invite-form">
           <input
-            aria-label="Email to invite"
+            aria-label="Email of the person to add"
+            aria-invalid={refusal ? true : undefined}
+            aria-describedby={refusal ? 'invite-error' : undefined}
             data-testid="invite-email"
             type="email"
             placeholder="name@company.com"
             value={email}
             onChange={(e) => setEmail(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !busy) void send(email, role)
+              if (e.key === 'Enter' && !busy) void add(email, role)
             }}
             style={{ ...field, minWidth: 180 }}
           />
@@ -121,16 +134,16 @@ export function InviteSection() {
             variant="outline"
             rounded={round.field}
             disabled={busy}
-            onPress={() => void send(email, role)}
+            onPress={() => void add(email, role)}
             data-testid="invite-send"
           >
             <SizableText size={rung.small} fontWeight="600" style={{ color: paint.accent }}>
-              {busy ? 'Sending…' : 'Send invite'}
+              {busy ? 'Adding…' : 'Add to space'}
             </SizableText>
           </Button>
         </XStack>
         {refusal ? (
-          <SizableText fontSize={12} data-testid="invite-error" style={{ color: paint.alert }}>
+          <SizableText id="invite-error" role="alert" fontSize={12} data-testid="invite-error" style={{ color: paint.alert }}>
             {refusal}
           </SizableText>
         ) : null}
@@ -139,8 +152,8 @@ export function InviteSection() {
       {sent.length ? (
         <SettingsRow
           last
-          title="Sent this session"
-          description={`They are in ${name} now. Share this link so they land in it: ${link}`}
+          title="Added this session"
+          description={`They are in ${name} now. No email was sent — share this link so they land in it: ${link}`}
           control={
             <Button size="sm" variant="outline" rounded={round.field} onPress={copy} data-testid="invite-copy-link">
               <XStack items="center" gap={5}>
@@ -158,21 +171,6 @@ export function InviteSection() {
                 <SizableText fontSize={12} style={{ color: paint.ink }}>
                   {`${s.invited} · ${ROLE_LABEL[s.role] ?? s.role}`}
                 </SizableText>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  rounded={round.field}
-                  disabled={busy}
-                  onPress={() => void send(s.invited, s.role)}
-                  data-testid={`invite-again-${s.invited}`}
-                >
-                  <XStack items="center" gap={5}>
-                    <RotateCw size={11} color={paint.mute} />
-                    <SizableText size={rung.small} style={{ color: paint.ink }}>
-                      {`Send again as ${ROLE_LABEL[s.role] ?? s.role}`}
-                    </SizableText>
-                  </XStack>
-                </Button>
               </XStack>
             ))}
           </YStack>

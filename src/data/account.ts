@@ -112,9 +112,41 @@ const LANDING = 'space'
 
 export const landingLink = (origin: string, slug: string) => `${origin}/?${LANDING}=${encodeURIComponent(slug)}`
 
+/**
+ * A space slug's shape. The account plane states no rule of its own for
+ * `workspaceUrl`, so this is the conservative one: lower-case letters, digits
+ * and hyphens, starting with a letter or digit, at most 63 long. Anything else
+ * on the address is not a space and is never read, echoed or sent.
+ */
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/
+
 export const landingSlug = (search: string): string | null => {
-  const slug = new URLSearchParams(search).get(LANDING)?.trim()
-  return slug ? slug : null
+  const slug = new URLSearchParams(search).get(LANDING)?.trim() ?? ''
+  return SLUG.test(slug) ? slug : null
+}
+
+/** Where a landing link leaves this person, and what to tell them. */
+export type Landed = { slug: string; notice: string | null }
+
+/**
+ * The space to open, given the one a link asked for (`wanted`, already
+ * slug-shaped), the person's spaces, and the one they were last in (`held`).
+ * `stranded` is true when IAM has added them to an org their token does not
+ * carry yet and a fresh token could not be taken. The notice never repeats
+ * the raw address value.
+ */
+export const landOn = (
+  wanted: string | null,
+  rows: readonly SpaceRow[],
+  held: string | null,
+  stranded: boolean,
+): Landed => {
+  const fallback = held && rows.some((r) => r.url === held) ? held : rows[0].url
+  if (!wanted) return { slug: fallback, notice: null }
+  const hit = rows.find((r) => r.url === wanted)
+  if (hit) return { slug: hit.url, notice: hit.url === held ? null : `Opened ${hit.name} from a link.` }
+  if (stranded) return { slug: fallback, notice: 'You were added to a new organization. Sign out and back in to see it.' }
+  return { slug: fallback, notice: 'That link opens a space you are not in. Ask whoever added you for a new one.' }
 }
 
 /**
