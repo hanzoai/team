@@ -99,9 +99,9 @@ export interface Source {
   move(id: string, to: Status, before?: string): Promise<void>
   /**
    * Open one in `status`. The new issue arrives through `watch`, like any
-   * other.
+   * other; the promise resolves to its id, so a caller can link to it.
    */
-  add?(status: Status, title: string, patch?: IssuePatch): Promise<void>
+  add?(status: Status, title: string, patch?: IssuePatch): Promise<string>
   update?(id: string, patch: IssuePatch): Promise<void>
   remove?(id: string): Promise<void>
 }

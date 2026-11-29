@@ -34,6 +34,8 @@ let localRecords = new Map<string, HandoffRecord>()
 let issueById = new Map<string, Issue>()
 let boardUpdater: ((id: string, patch: IssuePatch) => Promise<void>) | null = null
 let snapshot: HandoffRecord[] = []
+/** Bumped on every space switch or reset: a write that outlives it commits nowhere. */
+let generation = 0
 
 const STORAGE_PREFIX = 'hanzo.team.handoffs.v1:'
 
@@ -100,6 +102,7 @@ export function setHandoffSpace(space: string): void {
   const next = space || 'default'
   if (next === activeSpace && (localRecords.size > 0 || issueRecords.size > 0)) return
   activeSpace = next
+  generation++
   issueRecords = new Map()
   issueById = new Map()
   boardUpdater = null
@@ -110,6 +113,7 @@ export function setHandoffSpace(space: string): void {
 /** Reset store state (primarily for deterministic unit tests). */
 export function resetHandoffStore(space = 'default'): void {
   activeSpace = space
+  generation++
   issueRecords = new Map()
   localRecords = new Map()
   issueById = new Map()
@@ -130,68 +134,93 @@ export function syncBoardHandoffs(issues: readonly Issue[], source?: Pick<Source
     if (rec) next.set(rec.id, rec)
   }
   issueRecords = next
-  // Drop any local shadow whose title+owner has now materialized as a real board issue.
+  // Drop any local copy that has now materialized as a real board issue.
   let pruned = false
   for (const [localId, localRec] of localRecords) {
-    if (localRec.issueId && next.has(`issue:${localRec.issueId}`)) {
+    if (shadowed(localRec)) {
       localRecords.delete(localId)
       pruned = true
-    } else {
-      const matched = [...next.values()].find(
-        (r) => r.title === localRec.title && r.meta.owner.id === localRec.meta.owner.id,
-      )
-      if (matched) {
-        localRecords.delete(localId)
-        pruned = true
-      }
     }
   }
   if (pruned) writeLocal(activeSpace, localRecords)
   rebuild()
 }
 
+/**
+ * Whether a local (chat-originated) record is already on the board as the issue
+ * it names. A record that names no issue is never shadowed.
+ * A shadowed copy is never kept: two entries for one handoff is two pending
+ * approvals, and approving the copy writes nothing.
+ */
+function shadowed(local: HandoffRecord): boolean {
+  return Boolean(local.issueId && issueRecords.has(`issue:${local.issueId}`))
+}
+
 /** Record a newly created handoff (e.g. from Chat) immediately so Inbox & room header update. */
 export function addHandoffRecord(record: HandoffRecord): void {
+  // The board's revision can arrive before the caller gets here.
+  if (shadowed(record)) return
   localRecords.set(record.id, record)
   writeLocal(activeSpace, localRecords)
   rebuild()
 }
 
-async function applyTransition(
-  id: string,
-  mutate: (meta: HandoffMeta) => HandoffMeta,
-): Promise<HandoffRecord | null> {
-  const existing = issueRecords.get(id) ?? localRecords.get(id)
-  if (!existing) return null
-  const nextMeta = mutate(existing.meta)
-  const nextStatus = nextMeta.approvalState === 'approved' ? 'done' : 'progress'
-  const updated: HandoffRecord = {
-    ...existing,
-    status: nextStatus,
-    meta: nextMeta,
-    updatedAt: Math.max(
-      existing.updatedAt,
-      nextMeta.handedOffAt,
-      nextMeta.deliverable?.completedAt ?? 0,
-      nextMeta.approvedAt ?? 0,
-    ),
+/** Transitions being saved, by record id: one at a time per handoff. */
+const inFlight = new Set<string>()
+
+async function applyTransition(id: string, mutate: (meta: HandoffMeta) => HandoffMeta): Promise<HandoffRecord> {
+  if (inFlight.has(id)) throw new Error('This handoff is already being saved. Wait for that to finish.')
+  inFlight.add(id)
+  try {
+    return await transition(id, mutate)
+  } finally {
+    inFlight.delete(id)
   }
+}
+
+const resolved = (record: HandoffRecord, meta: HandoffMeta): HandoffRecord => ({
+  ...record,
+  status: meta.approvalState === 'approved' ? 'done' : 'progress',
+  meta,
+  updatedAt: Math.max(record.updatedAt, meta.handedOffAt, meta.deliverable?.completedAt ?? 0, meta.approvedAt ?? 0),
+})
+
+async function transition(id: string, mutate: (meta: HandoffMeta) => HandoffMeta): Promise<HandoffRecord> {
+  const existing = issueRecords.get(id) ?? localRecords.get(id)
+  if (!existing) throw new Error('This handoff is no longer in the approval inbox.')
+  const nextMeta = mutate(existing.meta)
 
   if (existing.issueId) {
     // Persist, then commit: the tracker issue is the record of truth, so the
     // store only moves once the write has landed. A rejected write leaves the
     // record exactly as it was and the error reaches the caller.
-    const issue = issueById.get(existing.issueId)
+    const name = existing.issueKey ?? 'this handoff'
     const write = boardUpdater
-    if (!issue || !write) {
-      throw new Error(`Cannot save ${existing.issueKey ?? 'this handoff'}: the tracker is not connected.`)
-    }
-    await write(issue.id, issueHandoffPatch(issue, nextMeta))
-    issueRecords.set(id, updated)
+    if (!write) throw new Error(`Cannot save ${name}: the tracker is not connected.`)
+    const issue = issueById.get(existing.issueId)
+    if (!issue) throw new Error(`Cannot save ${name}: it is not on the live board yet.`)
+    const born = generation
+    const patch = issueHandoffPatch(issue, nextMeta)
+    await write(issue.id, patch)
+    // The space changed under the write: what landed belongs to a store that is gone.
+    if (generation !== born) return resolved(existing, nextMeta)
+    const live = issueById.get(issue.id) ?? issue
+    issueById.set(issue.id, {
+      ...live,
+      description: patch.description ?? live.description,
+      status: patch.status ?? live.status,
+      labels: patch.labels ?? live.labels,
+      done: patch.done ?? live.done,
+    })
+    const held = issueRecords.has(id) ? issueRecords : localRecords
+    const committed = resolved(held.get(id) ?? existing, nextMeta)
+    held.set(id, committed)
+    if (held === localRecords) writeLocal(activeSpace, localRecords)
     rebuild()
-    return updated
+    return committed
   }
 
+  const updated = resolved(existing, nextMeta)
   localRecords.set(id, updated)
   writeLocal(activeSpace, localRecords)
   rebuild()
@@ -202,7 +231,7 @@ async function applyTransition(
 export function submitHandoffDeliverable(
   id: string,
   input: { summary: string; artifact?: string; completedBy?: string; now?: number },
-): Promise<HandoffRecord | null> {
+): Promise<HandoffRecord> {
   return applyTransition(id, (meta) => submitDeliverable(meta, input))
 }
 
@@ -210,7 +239,7 @@ export function submitHandoffDeliverable(
 export function approveHandoffRecord(
   id: string,
   input: { approvedBy: string; note?: string; now?: number },
-): Promise<HandoffRecord | null> {
+): Promise<HandoffRecord> {
   return applyTransition(id, (meta) => approveHandoff(meta, input))
 }
 
@@ -218,7 +247,7 @@ export function approveHandoffRecord(
 export function requestHandoffChanges(
   id: string,
   input: { reviewedBy: string; note: string; now?: number },
-): Promise<HandoffRecord | null> {
+): Promise<HandoffRecord> {
   return applyTransition(id, (meta) => requestChanges(meta, input))
 }
 

@@ -81,7 +81,10 @@ export type Condition = { _class: string; query: Record<string, unknown> }
  * applies none of them and answers `{success: false}` — read it with
  * `Plane.apply`, since `write` drops the reply.
  */
-export const unless = (by: string, conditions: Condition[], txes: ReturnType<typeof create>[]) => ({
+/** Any write this module builds: what a conditional apply may carry. */
+export type Write = ReturnType<typeof create> | ReturnType<typeof attach> | ReturnType<typeof update> | ReturnType<typeof remove>
+
+export const unless = (by: string, conditions: Condition[], txes: readonly Write[]) => ({
   ...stamp('core:space:Tx', by),
   _class: Tx.applyIf,
   match: [],

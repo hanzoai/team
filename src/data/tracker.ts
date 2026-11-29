@@ -184,26 +184,38 @@ export const amend = (plane: Plane, by: string, issue: Issue, fields: Partial<Is
  * this client's single-transaction write, so the number here is optimistic and
  * the server is the authority on it. A collision shows up as two cards sharing
  * an identifier, which is visible and recoverable — unlike a lost card.
+ *
+ * Resolves to the new issue's id, so whoever opened it can link to it.
  */
 export const open = (
   plane: Plane,
   by: string,
   space: string,
   fields: { title: string; status: string; priority: number; number: number; after?: Issue },
+): Promise<string> => {
+  const tx = opening(by, space, fields)
+  return plane.write(tx).then(() => tx.objectId)
+}
+
+/** The create a new issue is, with any further attributes it opens with. */
+export const opening = (
+  by: string,
+  space: string,
+  fields: { title: string; status: string; priority: number; number: number; after?: Issue },
+  more: Record<string, unknown> = {},
 ) =>
-  plane.write(
-    create(space, by, Class.issue, {
-      title: fields.title,
-      status: fields.status,
-      priority: fields.priority,
-      number: fields.number,
-      rank: between(undefined, fields.after?.rank),
-      assignee: null,
-      subIssues: 0,
-      comments: 0,
-      attachments: 0,
-      estimation: 0,
-      reportedTime: 0,
-      remainingTime: 0,
-    }),
-  )
+  create(space, by, Class.issue, {
+    title: fields.title,
+    status: fields.status,
+    priority: fields.priority,
+    number: fields.number,
+    rank: between(undefined, fields.after?.rank),
+    assignee: null,
+    subIssues: 0,
+    comments: 0,
+    attachments: 0,
+    estimation: 0,
+    reportedTime: 0,
+    remainingTime: 0,
+    ...more,
+  })
