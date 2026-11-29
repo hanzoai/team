@@ -178,13 +178,17 @@ async function applyTransition(
   }
 
   if (existing.issueId) {
+    // Persist, then commit: the tracker issue is the record of truth, so the
+    // store only moves once the write has landed. A rejected write leaves the
+    // record exactly as it was and the error reaches the caller.
+    const issue = issueById.get(existing.issueId)
+    const write = boardUpdater
+    if (!issue || !write) {
+      throw new Error(`Cannot save ${existing.issueKey ?? 'this handoff'}: the tracker is not connected.`)
+    }
+    await write(issue.id, issueHandoffPatch(issue, nextMeta))
     issueRecords.set(id, updated)
     rebuild()
-    const issue = issueById.get(existing.issueId)
-    if (issue && boardUpdater) {
-      const patch = issueHandoffPatch(issue, nextMeta)
-      await boardUpdater(issue.id, patch)
-    }
     return updated
   }
 
@@ -223,10 +227,14 @@ export function useHandoffs(): HandoffRecord[] {
   return useSyncExternalStore(subscribeHandoffs, getHandoffs, getHandoffs)
 }
 
+/** The pending-approval queue: the one derivation behind every pending count. */
+export function pendingApprovals(records: readonly HandoffRecord[]): HandoffRecord[] {
+  return records.filter((h) => h.meta.approvalState === 'pending')
+}
+
 /** React hook returning only handoffs currently awaiting approval. */
 export function usePendingApprovals(): HandoffRecord[] {
-  const all = useHandoffs()
-  return all.filter((h) => h.meta.approvalState === 'pending')
+  return pendingApprovals(useHandoffs())
 }
 
 /** React hook returning handoffs linked to a specific Chat room. */
