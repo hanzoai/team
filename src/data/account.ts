@@ -128,11 +128,14 @@ export const landingSlug = (search: string): string | null => {
 }
 
 /**
- * The home org an IAM access token names: the first entry of its verified
- * `orgs` claim (hanzoai/authz `Claims.Home`, which cloud apps/team
- * `identity.iam` takes as the tenant). Org-scoped answers such as the billing
- * plan are read for it. Never `owner`, which names the app the person signed
- * in through. Null when the token carries no such claim or is not a JWT.
+ * The home org this client reads from an IAM access token: the first entry of
+ * its `orgs` claim, never `owner` (which names the app the person signed in
+ * through). The server decides the tenant itself, with
+ * `VerifiedIdentity.Home()` after its tenancy filtering, so this is a
+ * client-side guess at the same answer, used for one thing only: to decide
+ * whether the billing plan's numbers may be shown beside a space. A mismatch
+ * only hides numbers; it never grants or refuses anything. Null when the token
+ * carries no such claim or is not a JWT.
  */
 export const homeOrg = (token: string | null | undefined): string | null => {
   const body = token?.split('.')[1]

@@ -74,6 +74,13 @@ test('no price appears in any effect', () => {
   assert.doesNotMatch(JSON.stringify(all), /[$€£]|\/mo|per seat|price/i)
 })
 
+test('"already added this session" wins over loading, failure and another org', () => {
+  const said = 'No seat change — already added this session'
+  assert.equal(inviteEffect({ state: 'loading' }, 'member', true, home).seats, said)
+  assert.equal(inviteEffect({ state: 'failed', reason: 'x' }, 'member', true, home).seats, said)
+  assert.equal(inviteEffect(read(), 'member', true, { home: 'hanzo', space: 'lux' }).seats, said)
+})
+
 test('only the newest plan read may land', () => {
   const next = sequencer()
   const first = next()

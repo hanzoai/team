@@ -60,6 +60,7 @@ const planLabel = (p: TeamBillingPlanDto): string => (!p.plan ? '—' : p.active
  */
 export function inviteEffect(read: PlanRead, role: InviteRole, already: boolean, orgs: Orgs): InviteEffect {
   const effect: InviteEffect = { plan: '—', seats: 'Checking seats…', role: ROLE_EFFECT[role] }
+  if (already) return { ...effect, seats: 'No seat change — already added this session' }
   if (!orgs.space || orgs.space !== orgs.home) {
     return { ...effect, seats: `Seat effect for ${orgs.space ?? 'this org'} can't be shown here` }
   }
@@ -69,7 +70,6 @@ export function inviteEffect(read: PlanRead, role: InviteRole, already: boolean,
   }
   const { seats, guests, guestLimit } = read.plan
   effect.plan = planLabel(read.plan)
-  if (already) return { ...effect, seats: 'No seat change — already added this session' }
   effect.seats = `Up to +1 seat (${seats} → ${seats + 1}) if they don't already hold a seat in this org`
   if (role === 'guest') {
     effect.guests = [

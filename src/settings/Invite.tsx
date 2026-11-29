@@ -65,9 +65,13 @@ export function InviteSection() {
       .catch((e: unknown) => newest() && setPlanRead({ state: 'failed', reason: e instanceof Error ? e.message : String(e) }))
   }, [])
 
+  // The plan read answers for the home org only; for a space in another org
+  // its numbers would be someone else's, so it is not asked at all.
+  const planApplies = Boolean(tenant && current?.org && tenant === current.org)
+
   useEffect(() => {
-    if (allowed) readPlan()
-  }, [allowed, readPlan])
+    if (allowed && planApplies) readPlan()
+  }, [allowed, planApplies, readPlan])
 
   const name = current?.name ?? 'this space'
   const title = `Add people to ${name}`
@@ -119,7 +123,7 @@ export function InviteSection() {
       setSent((prev) => [granted, ...prev.filter((s) => s.invited !== granted.invited)])
       setEmail('')
       // The seat count moved, or did not: read it again rather than assume.
-      readPlan()
+      if (planApplies) readPlan()
     } catch (e) {
       // The server's own words: a Denied carries its message verbatim.
       setRefusal(e instanceof Error ? e.message : String(e))
