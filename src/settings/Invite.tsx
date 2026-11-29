@@ -13,7 +13,7 @@
  */
 import { Button, SizableText, XStack, YStack } from '@hanzo/ui'
 import { Check, Copy } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { INVITE_ROLES, invite, landingLink, mayInvite, type InviteRole, type Invited } from '~/data/account.ts'
 import { useSession } from '~/data/session.tsx'
@@ -22,7 +22,7 @@ import { getTeamBillingPlan } from '~/data/teamRest.ts'
 import { paint, round, rung } from '~/theme/theme.ts'
 import { useWorkspace } from '~/workspace/store.ts'
 import { askers, inviteRequest, ROLE_LABEL } from './invite.ts'
-import { inviteEffect, type PlanRead } from './seatEffect.ts'
+import { inviteEffect, sequencer, type PlanRead } from './seatEffect.ts'
 import { SettingsRow, SettingsSectionCard, SettingsSelect } from './settingsPrimitives.tsx'
 
 const ROLE_OPTIONS = INVITE_ROLES.map((id) => ({ id, label: ROLE_LABEL[id] }))
@@ -42,7 +42,7 @@ const field = {
 } as const
 
 export function InviteSection() {
-  const { guest, standing } = useSession()
+  const { guest, standing, who } = useSession()
   const { current, role: held, refusal: planeRefusal } = useSpace()
   const { roster } = useWorkspace()
   const [email, setEmail] = useState('')
@@ -54,10 +54,15 @@ export function InviteSection() {
   const [planRead, setPlanRead] = useState<PlanRead>({ state: 'loading' })
   const allowed = mayInvite(held)
 
+  // Every read is numbered; only the newest may land, so a slow first answer
+  // can never overwrite the re-read taken after an add.
+  const reads = useRef(sequencer())
   const readPlan = useCallback(() => {
+    const newest = reads.current()
+    setPlanRead({ state: 'loading' })
     getTeamBillingPlan()
-      .then((plan) => setPlanRead({ state: 'read', plan }))
-      .catch((e: unknown) => setPlanRead({ state: 'failed', reason: e instanceof Error ? e.message : String(e) }))
+      .then((plan) => newest() && setPlanRead({ state: 'read', plan }))
+      .catch((e: unknown) => newest() && setPlanRead({ state: 'failed', reason: e instanceof Error ? e.message : String(e) }))
   }, [])
 
   useEffect(() => {
@@ -125,7 +130,10 @@ export function InviteSection() {
 
   const asked = inviteRequest(email, role, current.url)
   const effect = asked.ok
-    ? inviteEffect(planRead, asked.role, sent.some((s) => s.invited === asked.email && s.org === current.org))
+    ? inviteEffect(planRead, asked.role, sent.some((s) => s.invited === asked.email && s.org === current.org), {
+        home: who?.home ?? null,
+        space: current.org ?? null,
+      })
     : null
 
   const link = landingLink(window.location.origin, current.url)
@@ -169,8 +177,13 @@ export function InviteSection() {
             style={{ backgroundColor: paint.settingsControl, borderColor: paint.settingsBorder }}
           >
             <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
-              {[effect.seats, effect.guests].filter(Boolean).join(' · ')}
+              {effect.seats}
             </SizableText>
+            {(effect.guests ?? []).map((line) => (
+              <SizableText key={line} fontSize={12} style={{ color: paint.ink }}>
+                {line}
+              </SizableText>
+            ))}
             <SizableText fontSize={12} style={{ color: paint.mute }}>
               {effect.role}
             </SizableText>

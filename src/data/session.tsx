@@ -37,6 +37,7 @@ import { brand, clientId } from './brand.ts'
 import { isDesktopApp } from './desktop.ts'
 import { ACCESS, follow, home } from './follow.ts'
 import { iam } from './iam.ts'
+import { homeOrg } from './account.ts'
 import { invalidate } from './query.ts'
 
 /** Whether this browser holds a session. `unknown` until the first answer. */
@@ -51,6 +52,8 @@ export type Person = {
   label: string
   email?: string
   avatar?: string
+  /** The home org the access token names (`orgs[0]`): whose plan the billing read answers for. */
+  home?: string
 }
 
 export type Session = {
@@ -232,7 +235,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
   const adopt = useCallback(async () => {
     try {
       const user = await iam().getUser()
-      setWho(user ? person(user) : null)
+      setWho(user ? { ...person(user), home: homeOrg(iam().getAccessToken()) ?? undefined } : null)
       setStanding('in')
       invalidate()
     } catch (e: unknown) {

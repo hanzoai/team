@@ -127,6 +127,26 @@ export const landingSlug = (search: string): string | null => {
   return SLUG.test(slug) ? slug : null
 }
 
+/**
+ * The home org an IAM access token names: the first entry of its verified
+ * `orgs` claim (hanzoai/authz `Claims.Home`, which cloud apps/team
+ * `identity.iam` takes as the tenant). Org-scoped answers such as the billing
+ * plan are read for it. Never `owner`, which names the app the person signed
+ * in through. Null when the token carries no such claim or is not a JWT.
+ */
+export const homeOrg = (token: string | null | undefined): string | null => {
+  const body = token?.split('.')[1]
+  if (!body) return null
+  try {
+    const json = atob(body.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(body.length / 4) * 4, '='))
+    const orgs = (JSON.parse(json) as { orgs?: unknown }).orgs
+    const first = Array.isArray(orgs) ? (orgs[0] as { org?: unknown } | undefined) : undefined
+    return typeof first?.org === 'string' && first.org ? first.org : null
+  } catch {
+    return null
+  }
+}
+
 /** Where a landing link leaves this person, and what to tell them. */
 export type Landed = { slug: string; notice: string | null }
 
