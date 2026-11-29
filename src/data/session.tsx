@@ -75,6 +75,11 @@ export type Session = {
   leave: () => void
   /** Complete a redirect sign-in on the callback route; answers where to go. */
   land: () => Promise<string>
+  /**
+   * Take a fresh access token now. Its `orgs` claim is minted from IAM's live
+   * memberships, so an org this person was just invited into appears in it.
+   */
+  renew: () => Promise<void>
 }
 
 const Held = createContext<Session | null>(null)
@@ -468,9 +473,13 @@ export const Session = ({ children }: { children: ReactNode }) => {
     return where
   }, [adopt])
 
+  const renew = useCallback(async () => {
+    await iam().refreshAccessToken()
+  }, [])
+
   const value = useMemo<Session>(
-    () => ({ standing, who, guest, enterGuest, depart, request, leave, land }),
-    [standing, who, guest, enterGuest, depart, request, leave, land],
+    () => ({ standing, who, guest, enterGuest, depart, request, leave, land, renew }),
+    [standing, who, guest, enterGuest, depart, request, leave, land, renew],
   )
 
   return <Held.Provider value={value}>{children}</Held.Provider>

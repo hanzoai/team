@@ -708,9 +708,10 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   expect(issuesText).not.toContain('TEAM-101')
 
   // 2. Settings -> Appearance persists theme preset across reload; Bridges shows live /v1/integrations status
+  // The banner opens on a timer (@hanzo/ui Consent waits 1.5s for a policy), so
+  // wait for it rather than sample once: a sample taken before it opens leaves
+  // it standing over the composer for the rest of the test.
   const cookieClose = page.getByRole('button', { name: 'Close and use essential cookies only' })
-  // A fresh browser always gets the consent banner, but it mounts on its own clock; a
-  // one-shot isVisible() check raced it, and a banner left up covers the composer's send button.
   await cookieClose.click({ timeout: 10_000 })
   await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
   await expect(page.getByTestId('hanzo-settings-modal')).toBeVisible()

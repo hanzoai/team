@@ -4,7 +4,8 @@
  * Composes the unified 4-column Discord × Mattermost × Hanzo v8.8 `<Shell>` once
  * around every workspace stage. Default `/` lands directly on `#engineering`.
  */
-import type { ReactNode } from 'react'
+import { toast } from '@hanzo/ui'
+import { useEffect, type ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
 import { Navigate, useParams } from 'react-router'
 
@@ -12,6 +13,7 @@ import { ToHanzoBot } from '~/bots/ToHanzoBot.tsx'
 import { Directory } from '~/chat/Directory.tsx'
 import { EngineeringStage } from '~/chat/EngineeringStage.tsx'
 import { CrmScreen, RETIRED, Retired } from '~/crm/Crm'
+import { useSpace } from '~/data/space.tsx'
 import { Files } from '~/handoff/Files.tsx'
 import { launchPathFor, readTeamSettings } from '~/settings/preferences.ts'
 import { Shell } from '~/shell'
@@ -31,7 +33,25 @@ const ProjectRoot = () => {
 
 const Landing = () => <Navigate to={launchPathFor(readTeamSettings().defaultLaunchView)} replace />
 
-const stage = (view: ReactNode) => <Shell>{view}</Shell>
+/** What a landing link did, said once however many stages mount after it. */
+let said: string | null = null
+
+const LinkNotice = () => {
+  const { notice } = useSpace()
+  useEffect(() => {
+    if (!notice || notice === said) return
+    said = notice
+    toast.info(notice, { duration: 10_000 })
+  }, [notice])
+  return null
+}
+
+const stage = (view: ReactNode) => (
+  <Shell>
+    <LinkNotice />
+    {view}
+  </Shell>
+)
 
 export const routes: RouteObject[] = [
   { path: '/', element: <Landing /> },
