@@ -41,9 +41,6 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
   const ownerBot = handoff?.owner.kind === 'bot' || issue.people[0]?.bot === true
   const g = glance(issue, handoff ? { name: handoff.owner.name, bot: handoff.owner.kind === 'bot' } : undefined)
   const sourceLabel = chatSource?.roomName || handoff?.sourceRoomName
-  // What the meta row holds where the column header is in view. Below $md the
-  // row always shows, because status and due date are written on the card.
-  const meta = issue.done !== undefined || !!issue.origin || g.dated || !!sourceLabel
 
   return (
     <YStack
@@ -141,7 +138,7 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
           </XStack>
         ) : null}
 
-        <XStack items="center" gap="$3" mt="$2" flexWrap="wrap" $md={{ display: meta ? 'flex' : 'none' }}>
+        <XStack items="center" gap="$3" mt="$2" flexWrap="wrap">
           <XStack data-slot="issue-status" items="center" gap={4} $md={{ display: 'none' }}>
             <YStack width={8} height={8} rounded={9999} style={{ backgroundColor: dot[issue.status] }} />
             <SizableText fontSize={rung.chip} fontWeight="600" color="$soft">
@@ -166,11 +163,13 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
             bg="$panel"
             borderWidth={1}
             borderColor="$edge"
-            $md={{ display: g.dated ? 'flex' : 'none' }}
           >
             <Calendar size={11} color={g.overdue ? paint.alert : paint.dim} />
             <SizableText fontSize={rung.chip} fontWeight={g.overdue ? '700' : '500'} style={{ color: g.overdue ? paint.alert : paint.mute }}>
-              {g.due}
+              {/* The word where the column header may be out of view; from $md
+                  colour and weight carry it, and the card's name says it. */}
+              {g.overdue ? <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.alert }} $md={{ display: 'none' }}>{'Overdue · '}</SizableText> : null}
+              {g.date}
             </SizableText>
           </XStack>
           {sourceLabel ? (

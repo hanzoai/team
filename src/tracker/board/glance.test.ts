@@ -28,18 +28,20 @@ test('the status is named in words, so a card off its column still says it', () 
 
 test('a missing due date is stated, not left blank', () => {
   const g = glance(issue({ dueDate: null }), undefined, NOW)
-  assert.equal(g.due, UNDATED)
+  assert.equal(g.date, UNDATED)
   assert.equal(g.dated, false)
 })
 
-test('overdue is said in words, not only in colour', () => {
+test('overdue is flagged apart from the date, and said in words to a reader', () => {
   const late = glance(issue({ dueDate: NOW - 3 * DAY }), undefined, NOW)
   assert.equal(late.overdue, true)
-  assert.equal(late.due, 'Overdue · Nov 26')
+  assert.equal(late.date, 'Nov 26')
+  assert.match(late.summary, /Overdue, due Nov 26$/)
   const soon = glance(issue({ dueDate: NOW + 5 * DAY }), undefined, NOW)
-  assert.equal(soon.due, 'Dec 4')
+  assert.equal(soon.date, 'Dec 4')
+  assert.equal(soon.overdue, false)
   // Done work is never overdue.
-  assert.equal(glance(issue({ status: 'done', dueDate: NOW - 3 * DAY }), undefined, NOW).due, 'Nov 26')
+  assert.equal(glance(issue({ status: 'done', dueDate: NOW - 3 * DAY }), undefined, NOW).overdue, false)
 })
 
 test('the summary carries owner, status and due date in full for a reader', () => {

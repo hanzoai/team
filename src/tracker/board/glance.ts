@@ -1,11 +1,11 @@
 /**
  * What a card must say at a glance: who owns it, where it stands, when it is due.
  *
- * A board read on a phone scrolls its columns sideways, so the column header —
- * the only place status was written — is usually off-screen, and a card with
- * nobody on it or no date drew nothing at all, which reads the same as a card
- * cut off. Every one of the three is therefore a sentence here, never an
- * absence, and the card and the list both draw from this one answer.
+ * On a phone the board scrolls its columns sideways, so a card can sit away
+ * from the column header that names its status; and a card with nobody on it
+ * or no date drew nothing, which reads the same as a card cut off. So each of
+ * the three is stated here, never left as an absence, and the card and the list
+ * both draw from this one answer.
  */
 import { formatDueDate, isOverdue } from '../source.ts'
 import { NAME, type Issue } from './model.ts'
@@ -19,8 +19,8 @@ export interface Glance {
   assigned: boolean
   /** The status in words: `In progress`. */
   status: string
-  /** `Dec 4`, `Overdue · Nov 26`, or `No due date`. */
-  due: string
+  /** `Dec 4`, or `No due date`. Overdue is `overdue`, so a view chooses how loudly to say it. */
+  date: string
   dated: boolean
   overdue: boolean
   /** All of it, unclipped, for anything that reads the card instead of seeing it. */
@@ -42,17 +42,17 @@ export function glance(
   const assigned = name !== ''
   const owner = assigned ? (bot ? `@${name}` : name) : UNASSIGNED
 
-  const date = formatDueDate(issue.dueDate, now)
-  const dated = date !== ''
+  const day = formatDueDate(issue.dueDate, now)
+  const dated = day !== ''
   const overdue = isOverdue(issue.dueDate, issue.status, now)
-  const due = !dated ? UNDATED : overdue ? `Overdue · ${date}` : date
+  const date = dated ? day : UNDATED
 
   const status = NAME[issue.status]
   const said = [
     `${issue.key} ${issue.title}`,
     status,
     assigned ? `Owner ${owner}` : UNASSIGNED,
-    !dated ? UNDATED : overdue ? `Overdue, due ${date}` : `Due ${date}`,
+    !dated ? UNDATED : overdue ? `Overdue, due ${day}` : `Due ${day}`,
   ]
-  return { owner, assigned, status, due, dated, overdue, summary: said.join(' · ') }
+  return { owner, assigned, status, date, dated, overdue, summary: said.join(' · ') }
 }

@@ -171,7 +171,8 @@ export const IssueList = ({
                     flexWrap="wrap"
                     cursor={onOpen ? 'pointer' : 'default'}
                     hoverStyle={{ background: '$hover' }}
-                    aria-label={g.summary}
+                    data-slot="issue-row"
+                    data-issue={issue.id}
                     onPress={() => onOpen?.(issue)}
                   >
                     {/* Clickable status dot to cycle status */}
@@ -229,10 +230,10 @@ export const IssueList = ({
                         borderWidth={1}
                         borderColor="$edge"
                         items="center"
-                        $md={{ display: g.dated ? 'flex' : 'none' }}
                       >
                         <SizableText fontSize={rung.chip} fontWeight={g.overdue ? '700' : '500'} style={{ color: g.overdue ? paint.alert : paint.mute }}>
-                          {g.due}
+                          {g.overdue ? <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.alert }} $md={{ display: 'none' }}>{'Overdue · '}</SizableText> : null}
+                          {g.date}
                         </SizableText>
                       </XStack>
                       {chips.map((label) => {
@@ -280,10 +281,10 @@ export const IssueList = ({
                       <Count glyph={<MessageSquare size={12} color="$dim" />} n={issue.replies} label="replies" />
                     </XStack>
 
-                    {/* People */}
-                    <XStack items="center" gap={6} justify="flex-end" shrink={0}>
+                    {/* People: bounded by the row, so a long name wraps or ellipsises, never clips */}
+                    <XStack items="center" gap={6} justify="flex-end" shrink={1} minW={0} maxW="100%">
                       <People people={issue.people} size={24} show={3} />
-                      <SizableText fontSize={rung.chip} color={g.assigned ? '$soft' : '$dim'} numberOfLines={1} $md={{ maxW: 96 }}>
+                      <SizableText data-slot="row-owner" fontSize={rung.chip} color={g.assigned ? '$soft' : '$dim'} numberOfLines={2} minW={0} shrink={1} $md={{ maxW: 96 }}>
                         {g.owner}
                       </SizableText>
                     </XStack>
