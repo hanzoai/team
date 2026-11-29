@@ -762,3 +762,71 @@ test('people directory: every row is a person or a bot, and work is assigned fro
   expect((posted?.body as { text?: string })?.text).toContain('Handoff: Audit the build output')
   expect(h.pageErrors).toEqual([])
 })
+
+test('people directory: work goes to the exact 1:1 DM with its owner, and never to yourself', async ({ page }) => {
+  const h = await setupContractHarness(page)
+  const GRACE_UUID = '3a9c1f00-1111-4222-8333-444455556666'
+  const GROUP_DM = 'dm-group-1001'
+
+  // The roster also has Grace; the space already holds a group DM of me, @dev and Grace.
+  await page.route(/https:\/\/api\.hanzo\.ai\/v1\/team\/(members|channels)(\?.*)?$/, async (route) => {
+    const req = route.request()
+    if (req.method() !== 'GET') return route.fallback()
+    const path = new URL(req.url()).pathname
+    const person = (id: string, name: string, bot: boolean, role: string, presence: string) =>
+      ({ id, name, bot, role, active: true, presence, personRef: `person-${id}` })
+    if (path === '/v1/team/members') {
+      return route.fulfill({
+        json: {
+          members: [
+            person(HUMAN_UUID, 'Alice Engineer', false, 'owner', 'online'),
+            person(DEV_UUID, 'dev', true, 'member', 'online'),
+            person(GRACE_UUID, 'Grace Hopper', false, 'member', 'offline'),
+          ],
+          degraded: [],
+        },
+      })
+    }
+    const room = (id: string, name: string, direct: boolean, members: string[]) => ({
+      id, space: SPACE_UUID, name, topic: '', kind: direct ? 'direct' : 'public', direct, private: direct, archived: false, members,
+    })
+    return route.fulfill({
+      json: {
+        channels: [
+          room(GENERAL_CH_ID, 'general', false, [HUMAN_UUID, DEV_UUID]),
+          room(GROUP_DM, '', true, [HUMAN_UUID, DEV_UUID, GRACE_UUID]),
+        ],
+      },
+    })
+  })
+
+  await page.goto('/people', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('team-directory')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('directory-row-grace-hopper')).toBeVisible()
+
+  // Your own row offers no Assign, and the dialog does not offer you as an owner.
+  await expect(page.getByTestId('directory-row-alice-engineer')).toBeVisible()
+  await expect(page.getByTestId('directory-assign-alice-engineer')).toHaveCount(0)
+
+  const postsTo = (channel: string) =>
+    h.requests.filter((r) => r.method === 'POST' && r.path === `/v1/team/channels/${channel}/messages`).length
+
+  // Hand work to @dev: it goes to the 1:1 with @dev, not the group DM that contains it.
+  await page.getByTestId('directory-assign-dev').click()
+  await expect(page.getByTestId('handoff-owner-alice-engineer')).toHaveCount(0)
+  await page.getByTestId('handoff-title-input').fill('Audit the build output')
+  await page.getByTestId('handoff-submit-btn').click()
+  await expect(page.getByTestId('directory-handed')).toContainText('@dev (Bot)')
+  expect(postsTo(`dm-${DEV_UUID}`)).toBe(1)
+  expect(postsTo(GROUP_DM)).toBe(0)
+
+  // Then to Grace: her own 1:1, never @dev's DM or the group.
+  await page.getByTestId('directory-assign-grace-hopper').click()
+  await page.getByTestId('handoff-title-input').fill('Review the release notes')
+  await page.getByTestId('handoff-submit-btn').click()
+  await expect(page.getByTestId('directory-handed')).toContainText('Grace Hopper (Person)')
+  expect(postsTo(`dm-${GRACE_UUID}`)).toBe(1)
+  expect(postsTo(`dm-${DEV_UUID}`)).toBe(1)
+  expect(postsTo(GROUP_DM)).toBe(0)
+  expect(h.pageErrors).toEqual([])
+})

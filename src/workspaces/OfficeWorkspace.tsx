@@ -7,6 +7,7 @@
  * - Humans & AI Agents: `GET /v1/team/members`, `GET /v1/agents`, `GET /v1/bot/members`
  * - Create Bot (`POST /v1/agents`), Run Bot (`POST /v1/agents/:id/run`), Delete Bot (`DELETE /v1/agents/:id`)
  */
+import { hasAccount } from '~/workspace/mappers.ts'
 import { ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import {
   Bot,
@@ -100,7 +101,8 @@ export function OfficeWorkspace() {
   const openChatWith = async (member: RosterMember) => {
     triggerOfficeInteraction(member.name, 'chat')
     const dmId = await openDmWithMember(member.id).catch(() => null)
-    navigate(dmId ? `/chat/${dmId}` : `/chat/with-${member.id}`)
+    if (dmId) navigate(`/chat/${dmId}`)
+    else if (hasAccount(member)) navigate(`/chat/with-${member.id}`)
   }
 
   const sendPing = async (member: RosterMember, kind: 'wave' | 'knock') => {

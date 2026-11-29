@@ -15,18 +15,20 @@ export interface Group<T> {
   members: T[]
 }
 
-type Member = { id: string; name: string; bot?: boolean | null; active?: boolean }
-
-/** Live members only: a retired agent stays on the roster for its old messages, not for new work. */
-const live = <T extends Member>(roster: readonly T[]): T[] => roster.filter((m) => m.active !== false)
+/**
+ * Every row is drawn and counted, so the directory and the sidebar's
+ * "N agents · M humans" never disagree. Retired members never reach the
+ * roster (workspace/mappers.ts drops them); an agent that is merely offline
+ * stays, and says so.
+ */
+type Member = { id: string; name: string; bot?: boolean | null }
 
 const byName = <T extends Member>(a: T, b: T): number => a.name.localeCompare(b.name)
 
 /** How many of each kind a filter chip can count. */
 export const counts = (roster: readonly Member[]): Record<Filter, number> => {
-  const all = live(roster)
-  const bot = all.filter(isBot).length
-  return { all: all.length, bot, person: all.length - bot }
+  const bot = roster.filter(isBot).length
+  return { all: roster.length, bot, person: roster.length - bot }
 }
 
 /**
@@ -37,7 +39,7 @@ export const counts = (roster: readonly Member[]): Record<Filter, number> => {
  * is not drawn.
  */
 export const directory = <T extends Member>(roster: readonly T[], filter: Filter = 'all'): Group<T>[] => {
-  const all = live(roster)
+  const all = [...roster]
   const groups: Group<T>[] = [
     { kind: 'person', title: 'People', members: all.filter((m) => !isBot(m)).sort(byName) },
     { kind: 'bot', title: 'Bots', members: all.filter(isBot).sort(byName) },
