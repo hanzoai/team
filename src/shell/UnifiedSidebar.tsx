@@ -26,6 +26,7 @@ import {
   Settings,
   SquareCheck,
   UserPlus,
+  Users,
   Video,
   Volume2,
 } from '@hanzogui/lucide-icons-2'
@@ -311,6 +312,13 @@ export function UnifiedSidebar({
               testId="nav-ws-office"
             />
             <WorkspaceNavItem
+              label="People"
+              icon={<Users size={14} color={pathname === '/people' ? paint.ink : paint.mute} />}
+              active={pathname === '/people'}
+              onPress={() => navigate('/people')}
+              testId="nav-ws-people"
+            />
+            <WorkspaceNavItem
               label="Work"
               icon={<SquareCheck size={14} color={pathname.startsWith('/issues') || pathname.startsWith('/projects') ? paint.ink : paint.mute} />}
               active={pathname.startsWith('/issues') || pathname.startsWith('/projects')}
@@ -533,7 +541,7 @@ export function UnifiedSidebar({
 
           {/* 5. DIRECT MESSAGES & AI WORKFORCE (+) */}
           <YStack gap={2}>
-            <SectionHead label="DIRECT MESSAGES & AI" onAdd={() => navigate('/office')} addLabel="Open workforce directory" />
+            <SectionHead label="DIRECT MESSAGES & AI" onAdd={() => navigate('/people')} addLabel="Open the people & bots directory" />
             {hydrating && sidebarDms.length === 0 ? (
               <SizableText px={8} py={4} fontSize={11.5} style={{ color: paint.dim }}>
                 Loading members…

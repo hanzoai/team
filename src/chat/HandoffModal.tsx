@@ -9,6 +9,7 @@ import { Bot, Send, ShieldCheck, User, X } from '@hanzogui/lucide-icons-2'
 
 import type { HandoffOwner } from '~/handoff/handoff.ts'
 import { caps, paint, ring, round, rung } from '~/theme/theme.ts'
+import { assignable, initialOwner, isBot, kindLabel, ownerOf } from './bots.ts'
 import type { Person } from './chat.ts'
 
 export interface ProjectOption {
@@ -45,10 +46,7 @@ export function HandoffModal({
   onSubmit: (payload: HandoffSubmit) => Promise<void>
   onClose: () => void
 }) {
-  const activeRoster = people.filter((p) => !p.gone && p.name.trim())
-  const sortedRoster = [...activeRoster].sort(
-    (a, b) => Number(Boolean(b.bot)) - Number(Boolean(a.bot)) || a.name.localeCompare(b.name),
-  )
+  const sortedRoster = assignable(people)
 
   const cleanedInitial = initialText.trim()
   const firstLine = cleanedInitial.split('\n')[0]?.slice(0, 100) ?? ''
@@ -56,25 +54,21 @@ export function HandoffModal({
   const [title, setTitle] = useState(firstLine)
   const [brief, setBrief] = useState(cleanedInitial)
   const [nextAction, setNextAction] = useState('')
-  const [ownerId, setOwnerId] = useState<string>(
-    defaultOwnerId && sortedRoster.some((p) => p.id === defaultOwnerId)
-      ? defaultOwnerId
-      : (sortedRoster[0]?.id ?? ''),
-  )
+  const [ownerId, setOwnerId] = useState<string>(() => initialOwner(sortedRoster, defaultOwnerId))
   const [approvalRequired, setApprovalRequired] = useState(defaultApprovalRequired)
   const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!ownerId && sortedRoster[0]) setOwnerId(sortedRoster[0].id)
-  }, [ownerId, sortedRoster])
-
-  useEffect(() => {
     if (!projectId && projects[0]) setProjectId(projects[0].id)
   }, [projectId, projects])
 
-  const selectedPerson = sortedRoster.find((p) => p.id === ownerId) ?? sortedRoster[0]
+  const selectedPerson = sortedRoster.find((p) => p.id === ownerId)
+  // The chosen owner is always among the pills drawn, wherever it sorts.
+  const shown = selectedPerson
+    ? [selectedPerson, ...sortedRoster.filter((p) => p.id !== selectedPerson.id)].slice(0, 12)
+    : sortedRoster.slice(0, 12)
   const canSend = Boolean(title.trim() && selectedPerson && !busy)
 
   const submit = async () => {
@@ -86,12 +80,7 @@ export function HandoffModal({
         title: title.trim(),
         brief: brief.trim(),
         nextAction: nextAction.trim() || undefined,
-        owner: {
-          id: selectedPerson.id,
-          name: selectedPerson.name,
-          kind: selectedPerson.bot ? 'bot' : 'person',
-          face: selectedPerson.avatar,
-        },
+        owner: ownerOf(selectedPerson),
         approvalRequired,
         projectId: projectId || undefined,
       })
@@ -208,7 +197,7 @@ export function HandoffModal({
               Assign owner (teammate or @bot)
             </SizableText>
             <XStack gap={6} flexWrap="wrap">
-              {sortedRoster.slice(0, 12).map((p) => {
+              {shown.map((p) => {
                 const active = selectedPerson?.id === p.id
                 return (
                   <XStack
@@ -228,21 +217,24 @@ export function HandoffModal({
                     focusVisibleStyle={ring}
                     onPress={() => setOwnerId(p.id)}
                   >
-                    {p.bot ? <Bot size={13} color="$ink" /> : <User size={13} color="$ink" />}
+                    {isBot(p) ? <Bot size={13} color="$ink" /> : <User size={13} color="$ink" />}
                     <SizableText fontSize={rung.chip} fontWeight={active ? '700' : '500'} color={active ? '$ink' : '$soft'}>
-                      {p.bot ? `@${p.name}` : p.name}
+                      {isBot(p) ? `@${p.name}` : p.name}
                     </SizableText>
-                    {p.bot ? (
-                      <SizableText fontSize={rung.chip} color="$dim">
-                        Bot
-                      </SizableText>
-                    ) : null}
+                    <SizableText fontSize={rung.chip} color="$dim">
+                      {kindLabel(p)}
+                    </SizableText>
                   </XStack>
                 )
               })}
               {sortedRoster.length === 0 ? (
                 <SizableText fontSize={rung.small} color="$dim">
                   No active members on this space roster yet.
+                </SizableText>
+              ) : null}
+              {sortedRoster.length > 0 && !selectedPerson ? (
+                <SizableText fontSize={rung.small} color="$dim">
+                  Choose who owns this work.
                 </SizableText>
               ) : null}
             </XStack>
