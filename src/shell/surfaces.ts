@@ -11,6 +11,7 @@ import {
   Layers,
   MessagesSquare,
   SquareCheck,
+  Users,
 } from '@hanzogui/lucide-icons-2'
 
 export type Glyph = typeof SquareCheck
@@ -27,6 +28,7 @@ export const SURFACES: readonly Surface[] = [
   { id: 'inbox', label: 'Inbox', icon: Inbox, path: '/inbox' },
   { id: 'threads', label: 'Threads', icon: MessagesSquare, path: '/threads' },
   { id: 'office', label: 'Office', icon: Building2, path: '/office' },
+  { id: 'people', label: 'People', icon: Users, path: '/people' },
   { id: 'chat', label: 'Channels', icon: MessagesSquare, path: '/chat' },
   { id: 'tracker', label: 'Work', icon: SquareCheck, path: '/issues' },
   { id: 'spaces', label: 'Spaces', icon: Layers, path: '/spaces' },

@@ -9,6 +9,7 @@ import type { RouteObject } from 'react-router'
 import { Navigate, useParams } from 'react-router'
 
 import { ToHanzoBot } from '~/bots/ToHanzoBot.tsx'
+import { Directory } from '~/chat/Directory.tsx'
 import { EngineeringStage } from '~/chat/EngineeringStage.tsx'
 import { CrmScreen, RETIRED, Retired } from '~/crm/Crm'
 import { Files } from '~/handoff/Files.tsx'
@@ -76,6 +77,6 @@ export const routes: RouteObject[] = [
   { path: '/crm/:tab', element: stage(<CrmScreen />) },
   { path: '/crm/:tab/:id', element: stage(<CrmScreen />) },
 
-  { path: '/people', element: <Navigate to="/crm" replace /> },
+  { path: '/people', element: stage(<Directory />) },
   { path: '*', element: <Navigate to="/chat" replace /> },
 ]

@@ -290,6 +290,46 @@ async function setupContractHarness(page: Page): Promise<ContractHarness> {
       )
     }
 
+    // POST /v1/team/dms (cloud apps/team channel_members.go openDirect): {channel, created}
+    if (path === '/v1/team/dms' && method === 'POST') {
+      const members = [HUMAN_UUID, ...((body as { members?: string[] })?.members ?? [])]
+      return json(
+        {
+          channel: {
+            id: `dm-${members[1]}`,
+            space: SPACE_UUID,
+            name: '',
+            topic: '',
+            kind: 'direct',
+            direct: true,
+            private: true,
+            archived: false,
+            members,
+          },
+          created: true,
+        },
+        201,
+      )
+    }
+
+    if (path.startsWith('/v1/team/channels/dm-') && path.endsWith('/messages') && method === 'POST') {
+      const payload = body as { space: string; text: string }
+      return json(
+        {
+          id: `msg-dm-${Date.now()}`,
+          channel: path.split('/')[4],
+          author: HUMAN_UUID,
+          text: payload.text,
+          mentions: [],
+          createdOn: Date.now(),
+          replies: 0,
+          reactions: [],
+          files: [],
+        },
+        201,
+      )
+    }
+
     if (path === '/v1/integrations') {
       return json({ integrations: [{ provider: 'github', active: true }] })
     }
@@ -680,5 +720,45 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
     )
     .toBe(true)
   await expect(page.getByText('run · run-dev-collab-1')).toBeVisible({ timeout: 10_000 })
+  expect(h.pageErrors).toEqual([])
+})
+
+test('people directory: every row is a person or a bot, and work is assigned from a row', async ({ page }) => {
+  const h = await setupContractHarness(page)
+
+  await page.goto('/people', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('team-directory')).toBeVisible({ timeout: 15_000 })
+
+  // People and bots are separate sections, and each row says what it is in words.
+  const people = page.getByTestId('directory-group-person')
+  const bots = page.getByTestId('directory-group-bot')
+  await expect(people.getByText('Alice Engineer')).toBeVisible()
+  await expect(bots.getByText('@dev')).toBeVisible()
+  await expect(people.getByTestId('directory-kind').first()).toHaveText('Person')
+  await expect(bots.getByTestId('directory-kind').first()).toHaveText('Bot')
+
+  // The filter narrows to one kind.
+  await page.getByTestId('directory-filter-bot').click()
+  await expect(page.getByTestId('directory-group-person')).toHaveCount(0)
+  await expect(page.getByTestId('directory-group-bot')).toBeVisible()
+
+  // Assign from the bot's row: the one handoff dialog opens addressed to it.
+  await page.getByTestId('directory-assign-dev').click()
+  await expect(page.getByTestId('chat-handoff-modal')).toBeVisible()
+  await page.getByTestId('handoff-title-input').fill('Audit the build output')
+  await page.getByTestId('handoff-submit-btn').click()
+
+  // Where it went: owner and next action.
+  const handed = page.getByTestId('directory-handed')
+  await expect(handed).toBeVisible()
+  await expect(handed).toContainText('Handed off: Audit the build output')
+  await expect(handed).toContainText('@dev (Bot)')
+  await expect(handed).toContainText('Next action:')
+
+  // It went over the real wire: the DM was opened with the bot and the handoff posted there.
+  const dm = h.requests.find((r) => r.method === 'POST' && r.path === '/v1/team/dms')
+  expect((dm?.body as { members?: string[] })?.members).toEqual([DEV_UUID])
+  const posted = h.requests.find((r) => r.method === 'POST' && r.path === `/v1/team/channels/dm-${DEV_UUID}/messages`)
+  expect((posted?.body as { text?: string })?.text).toContain('Handoff: Audit the build output')
   expect(h.pageErrors).toEqual([])
 })

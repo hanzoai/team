@@ -10,9 +10,51 @@
  * Working with one bot up close — its own thread, its computer, its schedule,
  * making one — is hanzo.bot's, and `hanzoBot` is the way there.
  */
+import type { HandoffOwner } from '../handoff/handoff.ts'
 import type { Person, Room } from './chat.ts'
 
 const WITH = 'with-'
+
+/**
+ * Whether a member is one of the org's agents rather than a person.
+ *
+ * The ONE place the distinction is drawn. The server says it: `bot` on every
+ * row of `GET /v1/team/members` (cloud apps/team members.go `teamMember.Bot`),
+ * which the roster carries through unchanged. Every label, icon, group, filter
+ * and handoff owner kind asks this, so a member can never be a bot in one
+ * place and a person in the next.
+ */
+export const isBot = (member: { bot?: boolean | null }): boolean => member.bot === true
+
+/** What a member is, as a word a row can say next to its icon. */
+export const kindLabel = (member: { bot?: boolean | null }): 'Bot' | 'Person' => (isBot(member) ? 'Bot' : 'Person')
+
+/** A member as the owner of a handoff: the kind comes from `isBot`, never from a guess. */
+export const ownerOf = (member: Pick<Person, 'id' | 'name' | 'bot' | 'avatar'>): HandoffOwner => ({
+  id: member.id,
+  name: member.name,
+  kind: isBot(member) ? 'bot' : 'person',
+  ...(member.avatar ? { face: member.avatar } : {}),
+})
+
+/**
+ * The members work can be handed to: everyone still active and named, bots
+ * first (they answer at once), then people, each by name.
+ */
+export const assignable = <T extends Pick<Person, 'name' | 'bot' | 'gone'>>(roster: readonly T[]): T[] =>
+  roster
+    .filter((p) => !p.gone && p.name.trim())
+    .sort((a, b) => Number(isBot(b)) - Number(isBot(a)) || a.name.localeCompare(b.name))
+
+/**
+ * Who a handoff is addressed to before anybody has chosen.
+ *
+ * The one asked for, when it is on the list. Otherwise nobody: the sender
+ * picks. Falling back to the first entry would hand work to whichever bot
+ * sorts first without the sender ever having chosen it.
+ */
+export const initialOwner = (choices: readonly Pick<Person, 'id'>[], wanted?: string): string =>
+  wanted && choices.some((p) => p.id === wanted) ? wanted : ''
 
 /** Where one bot is worked with up close: its own app. */
 const BOT_APP = 'https://hanzo.bot/bots'
@@ -40,11 +82,11 @@ export const withId = (id: string | undefined): string | undefined =>
 
 /** Every agent on the roster that is still one, by name. A deleted agent stays a Person, marked gone. */
 export const botsOf = (roster: readonly Person[]): Person[] =>
-  roster.filter((p) => p.bot && !p.gone).sort((a, b) => a.name.localeCompare(b.name))
+  roster.filter((p) => isBot(p) && !p.gone).sort((a, b) => a.name.localeCompare(b.name))
 
 /** The agent in a direct message, if one of its members is an agent. */
 export const botIn = (room: Pick<Room, 'kind' | 'members'>, roster: readonly Person[]): Person | undefined =>
-  room.kind === 'direct' ? roster.find((p) => p.bot && room.members.includes(p.id)) : undefined
+  room.kind === 'direct' ? roster.find((p) => isBot(p) && room.members.includes(p.id)) : undefined
 
 /**
  * The bot a one-to-one direct message is with: just the reader and one agent.

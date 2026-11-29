@@ -1,0 +1,388 @@
+/**
+ * THE DIRECTORY — everyone on the space, as people and bots, at /people.
+ *
+ * The roster is the server's (`GET /v1/team/members`, people and the org's
+ * agents, joined with `/v1/bot/members` by the workspace store). Each row says
+ * what it is in words and with an icon — never by colour alone — and the person
+ * /bot line is `isBot`'s and nobody else's.
+ *
+ * Work is handed out from here through the one handoff: `HandoffModal` for the
+ * choice, `createHandoff` for the record, a real message to the owner in their
+ * direct conversation (`POST /v1/team/dms`, then the channel's messages) so a
+ * bot is woken and a person is told, and `addHandoffRecord` so the Approval
+ * Inbox shows it. What the sender sees afterwards is where it went: the owner
+ * and the next action.
+ */
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { Button, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
+import { Bot, MessageSquare, Send, User, Users } from '@hanzogui/lucide-icons-2'
+
+import { createHandoff, handoffChatMessage, handoffNextAction, type HandoffMeta } from '~/handoff/handoff.ts'
+import { addHandoffRecord } from '~/handoff/store.ts'
+import { setAsideKind, showAside } from '~/shell/aside.ts'
+import { press } from '~/shell/press.ts'
+import { MemberPortrait } from '~/shell/SidebarParts.tsx'
+import { bareAccount } from '~/data/model.ts'
+import { caps, paint, ring, round, rung } from '~/theme/theme.ts'
+import { openDmWithMember, sendWorkspaceMessage, useWorkspace, type RosterMember } from '~/workspace/store.ts'
+
+import { isBot, kindLabel } from './bots.ts'
+import type { Person } from './chat.ts'
+import { counts, directory, type Filter } from './directory.ts'
+import { HandoffModal, type HandoffSubmit } from './HandoffModal.tsx'
+
+/** A roster row as the handoff's chooser takes it. */
+const asPerson = (m: RosterMember): Person => ({
+  id: m.id,
+  name: m.name,
+  avatar: m.avatar,
+  bot: isBot(m),
+  gone: m.active === false || undefined,
+})
+
+/** Where a handoff went, shown once it has gone. */
+interface Sent {
+  title: string
+  meta: HandoffMeta
+  roomId: string
+}
+
+const FILTERS: ReadonlyArray<{ id: Filter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'person', label: 'People' },
+  { id: 'bot', label: 'Bots' },
+]
+
+export function Directory() {
+  const navigate = useNavigate()
+  const { roster, currentUser, hydrating, hydrateError } = useWorkspace()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [assigning, setAssigning] = useState<RosterMember | null>(null)
+  const [sent, setSent] = useState<Sent | null>(null)
+  const [openErr, setOpenErr] = useState<string | null>(null)
+
+  const groups = useMemo(() => directory(roster, filter), [roster, filter])
+  const tally = useMemo(() => counts(roster), [roster])
+  const people = useMemo(() => roster.map(asPerson), [roster])
+  const me = bareAccount(currentUser?.accountId || currentUser?.id || '')
+
+  const message = async (memberId: string) => {
+    setOpenErr(null)
+    try {
+      const roomId = await openDmWithMember(memberId)
+      if (roomId) navigate(`/chat/${roomId}`)
+      else setOpenErr('No conversation could be opened: there is no active workspace.')
+    } catch (e: unknown) {
+      setOpenErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const handOff = async (payload: HandoffSubmit) => {
+    const roomId = await openDmWithMember(payload.owner.id)
+    if (!roomId) throw new Error(`No conversation with ${payload.owner.name} could be opened.`)
+    const now = Date.now()
+    const meta = createHandoff({
+      owner: payload.owner,
+      handedOffBy: currentUser?.name || 'Teammate',
+      approvalRequired: payload.approvalRequired,
+      nextAction: payload.nextAction,
+      sourceRoomId: roomId,
+      sourceRoomName: payload.owner.name,
+      now,
+    })
+    const posted = await sendWorkspaceMessage(
+      roomId,
+      handoffChatMessage({
+        title: payload.title,
+        owner: payload.owner,
+        brief: payload.brief,
+        approvalRequired: payload.approvalRequired,
+        nextAction: handoffNextAction(meta),
+      }),
+    )
+    if (!posted) throw new Error(`The handoff did not reach ${payload.owner.name}; nothing was assigned.`)
+    addHandoffRecord({
+      id: `chat:${roomId}:${now}`,
+      title: payload.title,
+      body: payload.brief,
+      status: 'progress',
+      meta,
+      updatedAt: now,
+    })
+    setSent({ title: payload.title, meta, roomId })
+  }
+
+  return (
+    <YStack flex={1} minW={0} minH={0} data-testid="team-directory" style={{ backgroundColor: paint.panel }}>
+      <XStack
+        minH={52}
+        px={16}
+        py={8}
+        gap={10}
+        items="center"
+        justify="space-between"
+        flexWrap="wrap"
+        borderBottomWidth={1}
+        style={{ borderBottomColor: paint.rule }}
+      >
+        <XStack items="center" gap={8} minW={200} flex={1}>
+          <YStack shrink={0}>
+            <Users size={16} color={paint.ink} />
+          </YStack>
+          <YStack flex={1} minW={0}>
+            <SizableText fontSize={14} fontWeight="700" style={{ color: paint.ink }}>
+              People & bots
+            </SizableText>
+            <SizableText fontSize={rung.chip} style={{ color: paint.dim }}>
+              Everyone on this space. Hand work to a person or a bot.
+            </SizableText>
+          </YStack>
+        </XStack>
+        <XStack gap={5} role="tablist" aria-label="Show">
+          {FILTERS.map((f) => {
+            const active = filter === f.id
+            return (
+              <XStack
+                key={f.id}
+                data-testid={`directory-filter-${f.id}`}
+                {...press(() => setFilter(f.id), `Show ${f.label.toLowerCase()}`)}
+                role="tab"
+                aria-selected={active}
+                height={26}
+                px={10}
+                gap={5}
+                rounded={6}
+                borderWidth={1}
+                items="center"
+                focusVisibleStyle={ring}
+                style={{
+                  backgroundColor: active ? paint.rowActive : 'transparent',
+                  borderColor: active ? paint.border : paint.rule,
+                }}
+                hoverStyle={{ background: paint.hover }}
+              >
+                {f.id === 'bot' ? <Bot size={12} color={paint.mute} /> : f.id === 'person' ? <User size={12} color={paint.mute} /> : null}
+                <SizableText fontSize={11.5} fontWeight={active ? '700' : '500'} style={{ color: active ? paint.ink : paint.mute }}>
+                  {`${f.label} (${tally[f.id]})`}
+                </SizableText>
+              </XStack>
+            )
+          })}
+        </XStack>
+      </XStack>
+
+      {sent ? <Handed sent={sent} onOpen={() => navigate(`/chat/${sent.roomId}`)} onDismiss={() => setSent(null)} /> : null}
+      {openErr ? (
+        <SizableText px={16} pt={10} fontSize={rung.small} role="alert" style={{ color: paint.alert }}>
+          {openErr}
+        </SizableText>
+      ) : null}
+
+      <ScrollArea flex={1} minH={0}>
+        <YStack px={16} py={12} gap={18} maxW={920} width="100%" self="center">
+          {hydrateError && roster.length === 0 ? (
+            <SizableText fontSize={rung.small} role="alert" style={{ color: paint.alert }}>
+              {`The roster could not be read: ${hydrateError}`}
+            </SizableText>
+          ) : hydrating && roster.length === 0 ? (
+            <SizableText fontSize={rung.small} style={{ color: paint.dim }}>
+              Reading the roster…
+            </SizableText>
+          ) : (
+            groups.map((g) => (
+              <YStack key={g.kind} gap={6} data-testid={`directory-group-${g.kind}`}>
+                <XStack items="center" gap={6}>
+                  {g.kind === 'bot' ? <Bot size={13} color={paint.dim} /> : <User size={13} color={paint.dim} />}
+                  <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.dim }} {...caps}>
+                    {`${g.title} — ${g.members.length}`}
+                  </SizableText>
+                </XStack>
+                {g.members.length === 0 ? (
+                  <SizableText fontSize={rung.small} style={{ color: paint.dim }}>
+                    {g.kind === 'bot' ? 'No bots on this space yet.' : 'No people on this space yet.'}
+                  </SizableText>
+                ) : (
+                  g.members.map((m) => (
+                    <Row
+                      key={m.id}
+                      member={m}
+                      you={bareAccount(m.id) === me}
+                      onMessage={() => void message(m.id)}
+                      onAssign={() => setAssigning(m)}
+                    />
+                  ))
+                )}
+              </YStack>
+            ))
+          )}
+        </YStack>
+      </ScrollArea>
+
+      {assigning ? (
+        <HandoffModal
+          initialText=""
+          people={people}
+          defaultOwnerId={assigning.id}
+          defaultApprovalRequired
+          projects={[]}
+          roomLabel="from People"
+          onSubmit={handOff}
+          onClose={() => setAssigning(null)}
+        />
+      ) : null}
+    </YStack>
+  )
+}
+
+function Row({
+  member,
+  you,
+  onMessage,
+  onAssign,
+}: {
+  member: RosterMember
+  you: boolean
+  onMessage: () => void
+  onAssign: () => void
+}) {
+  const bot = isBot(member)
+  const detail = bot
+    ? member.model || member.activity
+    : [member.role ? member.role[0]!.toUpperCase() + member.role.slice(1) : '', member.presence === 'online' ? 'Online' : 'Offline']
+        .filter(Boolean)
+        .join(' · ')
+  const slug = member.handle || member.id
+  return (
+    <XStack
+      data-testid={`directory-row-${slug}`}
+      data-kind={bot ? 'bot' : 'person'}
+      items="center"
+      gap={10}
+      px={12}
+      py={10}
+      rounded={round.card}
+      borderWidth={1}
+      flexWrap="wrap"
+      style={{ backgroundColor: paint.card, borderColor: paint.rule }}
+    >
+      <MemberPortrait member={member} size={32} />
+      <YStack flex={1} minW={140} gap={2}>
+        <XStack items="center" gap={6} flexWrap="wrap">
+          <SizableText fontSize={13.5} fontWeight="700" style={{ color: paint.ink }} numberOfLines={1}>
+            {bot ? `@${member.handle || member.name}` : member.name}
+          </SizableText>
+          <XStack
+            data-testid="directory-kind"
+            items="center"
+            gap={4}
+            px={6}
+            height={18}
+            rounded={round.pill}
+            borderWidth={1}
+            style={{ borderColor: paint.border }}
+          >
+            {bot ? <Bot size={11} color={paint.mute} /> : <User size={11} color={paint.mute} />}
+            <SizableText fontSize={10.5} fontWeight="700" style={{ color: paint.mute }}>
+              {kindLabel(member)}
+            </SizableText>
+          </XStack>
+          {you ? (
+            <SizableText fontSize={rung.chip} style={{ color: paint.dim }}>
+              (you)
+            </SizableText>
+          ) : null}
+        </XStack>
+        {detail ? (
+          <SizableText fontSize={rung.chip} style={{ color: paint.dim }} numberOfLines={1}>
+            {detail}
+          </SizableText>
+        ) : null}
+      </YStack>
+      <XStack gap={6} shrink={0}>
+        {you ? null : (
+          <Button size="sm" variant="ghost" aria-label={`Message ${member.name}`} onPress={onMessage}>
+            <MessageSquare size={13} color={paint.mute} />
+            <SizableText fontSize={rung.small} style={{ color: paint.mute }}>
+              Message
+            </SizableText>
+          </Button>
+        )}
+        <Button
+          data-testid={`directory-assign-${slug}`}
+          size="sm"
+          variant="outline"
+          aria-label={`Assign work to ${member.name}`}
+          onPress={onAssign}
+        >
+          <Send size={13} color={paint.ink} />
+          <SizableText fontSize={rung.small} fontWeight="600" style={{ color: paint.ink }}>
+            Assign work
+          </SizableText>
+        </Button>
+      </XStack>
+    </XStack>
+  )
+}
+
+/** Where the work went: the owner, what they are, and what happens next. */
+function Handed({ sent, onOpen, onDismiss }: { sent: Sent; onOpen: () => void; onDismiss: () => void }) {
+  const owner = sent.meta.owner
+  const bot = owner.kind === 'bot'
+  return (
+    <YStack
+      data-testid="directory-handed"
+      role="status"
+      mx={16}
+      mt={12}
+      p={12}
+      gap={6}
+      rounded={round.card}
+      borderWidth={1}
+      style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+    >
+      <XStack items="center" gap={6} flexWrap="wrap">
+        <Send size={13} color={paint.accent} />
+        <SizableText fontSize={rung.small} fontWeight="700" style={{ color: paint.ink }}>
+          {`Handed off: ${sent.title}`}
+        </SizableText>
+      </XStack>
+      <XStack items="center" gap={6} flexWrap="wrap">
+        <SizableText fontSize={rung.small} style={{ color: paint.mute }}>
+          Owner
+        </SizableText>
+        {bot ? <Bot size={12} color={paint.ink} /> : <User size={12} color={paint.ink} />}
+        <SizableText fontSize={rung.small} fontWeight="600" style={{ color: paint.ink }}>
+          {`${bot ? '@' : ''}${owner.name} (${bot ? 'Bot' : 'Person'})`}
+        </SizableText>
+      </XStack>
+      <SizableText fontSize={rung.small} style={{ color: paint.mute }}>
+        {`Next action: ${handoffNextAction(sent.meta)}`}
+      </SizableText>
+      <XStack gap={8} pt={2} flexWrap="wrap">
+        <Button size="sm" variant="outline" onPress={onOpen}>
+          <SizableText fontSize={rung.small} style={{ color: paint.ink }}>
+            {`Open conversation with ${owner.name}`}
+          </SizableText>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onPress={() => {
+            setAsideKind('inbox')
+            showAside()
+          }}
+        >
+          <SizableText fontSize={rung.small} style={{ color: paint.mute }}>
+            See it in the Inbox
+          </SizableText>
+        </Button>
+        <Button size="sm" variant="ghost" onPress={onDismiss}>
+          <SizableText fontSize={rung.small} style={{ color: paint.dim }}>
+            Dismiss
+          </SizableText>
+        </Button>
+      </XStack>
+    </YStack>
+  )
+}
