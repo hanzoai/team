@@ -73,3 +73,55 @@ export const introduce = () => ask<{ account: string; token?: string }>('getLogi
 
 /** Provision this IAM session's account row, default spaces, and core personas in place. */
 export const enrol = () => ask<SpaceRow[]>('enrol')
+
+/** The roles a space invite can carry. The server refuses any other. */
+export const INVITE_ROLES = ['owner', 'admin', 'member', 'guest'] as const
+export type InviteRole = (typeof INVITE_ROLES)[number]
+
+/** What the account plane answers a granted invite with. */
+export type Invited = { invited: string; space: string; org: string; role: InviteRole }
+
+/**
+ * Put a person into a space by email, with a role.
+ *
+ * Only an owner or admin of the space may; the invitee must already hold a
+ * Hanzo account in the space's org. Membership is granted at once and the call
+ * is idempotent — there is no pending invitation to expire or to accept.
+ */
+export const invite = (email: string, role: InviteRole, workspaceUrl: string) =>
+  ask<Invited>('sendInvite', { email, role, workspaceUrl })
+
+/** One org this person may act in, as IAM holds it now. */
+export type Membership = { org: string; role?: string }
+
+/** IAM's live membership set — newer than the token when someone was just invited. */
+export const memberships = () => ask<Membership[]>('getMemberships')
+
+/** Whether a space credential's role may invite. `selectWorkspace` answers it upper-case. */
+export const mayInvite = (role: string | null | undefined): boolean => {
+  const r = (role ?? '').toLowerCase()
+  return r === 'owner' || r === 'admin'
+}
+
+/**
+ * THE ADDRESS THAT OPENS ONE SPACE. One query parameter, read in one place
+ * (`landingSlug`) and written in one place (`landingLink`), so the link an
+ * inviter shares and the landing that honours it cannot drift apart.
+ */
+const LANDING = 'space'
+
+export const landingLink = (origin: string, slug: string) => `${origin}/?${LANDING}=${encodeURIComponent(slug)}`
+
+export const landingSlug = (search: string): string | null => {
+  const slug = new URLSearchParams(search).get(LANDING)?.trim()
+  return slug ? slug : null
+}
+
+/**
+ * Whether IAM names an org none of the listed spaces belongs to — the sign that
+ * the token predates an invite, so a fresh one may list the space asked for.
+ */
+export const unseenOrg = (live: readonly Membership[], rows: readonly SpaceRow[]): boolean => {
+  const known = new Set(rows.map((r) => r.org).filter(Boolean))
+  return live.some((m) => m.org && !known.has(m.org))
+}

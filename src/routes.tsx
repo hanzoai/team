@@ -4,7 +4,8 @@
  * Composes the unified 4-column Discord × Mattermost × Hanzo v8.8 `<Shell>` once
  * around every workspace stage. Default `/` lands directly on `#engineering`.
  */
-import type { ReactNode } from 'react'
+import { toast } from '@hanzo/ui'
+import { useEffect, type ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
 import { Navigate, useParams } from 'react-router'
 
@@ -12,6 +13,7 @@ import { ToHanzoBot } from '~/bots/ToHanzoBot.tsx'
 import { Directory } from '~/chat/Directory.tsx'
 import { EngineeringStage } from '~/chat/EngineeringStage.tsx'
 import { CrmScreen, RETIRED, Retired } from '~/crm/Crm'
+import { useSpace } from '~/data/space.tsx'
 import { Files } from '~/handoff/Files.tsx'
 import { launchPathFor, readTeamSettings } from '~/settings/preferences.ts'
 import { Shell } from '~/shell'
@@ -31,7 +33,25 @@ const ProjectRoot = () => {
 
 const Landing = () => <Navigate to={launchPathFor(readTeamSettings().defaultLaunchView)} replace />
 
-const stage = (view: ReactNode) => <Shell>{view}</Shell>
+/** What was last said about an invite link that named a space this person is not in: said once. */
+let said: string | null = null
+
+const Astray = () => {
+  const { astray } = useSpace()
+  useEffect(() => {
+    if (!astray || astray === said) return
+    said = astray
+    toast.error(astray, { duration: 15_000 })
+  }, [astray])
+  return null
+}
+
+const stage = (view: ReactNode) => (
+  <Shell>
+    <Astray />
+    {view}
+  </Shell>
+)
 
 export const routes: RouteObject[] = [
   { path: '/', element: <Landing /> },
