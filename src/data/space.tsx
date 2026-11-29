@@ -124,20 +124,23 @@ export const Space = ({ children }: { children: ReactNode }) => {
   const wanted = useRef<string | null>(landingSlug(window.location.search))
   const [notice, setNotice] = useState<string | null>(null)
 
+  // The slug as of the last render, so a landing can be decided outside a
+  // state updater (an updater must stay pure; it may run twice).
+  const slugNow = useRef(slug)
+  slugNow.current = slug
+
   const applyRows = useCallback((rows: SpaceRow[], stranded = false) => {
     setRefusal(null)
     setAll(rows)
-    const asked = wanted.current
-    wanted.current = null
     if (rows.length === 0) {
       setStanding('homeless')
       return
     }
-    setSlug((held) => {
-      const landed = landOn(asked, rows, held, stranded)
-      if (landed.notice) setNotice(landed.notice)
-      return landed.slug
-    })
+    const asked = wanted.current
+    wanted.current = null
+    const landed = landOn(asked, rows, slugNow.current, stranded)
+    if (landed.notice) setNotice(landed.notice)
+    setSlug(landed.slug)
   }, [])
 
   /**
@@ -201,7 +204,8 @@ export const Space = ({ children }: { children: ReactNode }) => {
         setStanding(rows instanceof Denied && rows.unauthorized ? 'stranger' : 'refused')
         return
       }
-      const landed = await landIn(rows)
+      // Signed out there is nothing to land in: keep the link for after sign-in.
+      const landed = session === 'in' ? await landIn(rows) : { rows, stranded: false }
       applyRows(landed.rows, landed.stranded)
     })()
   }, [session, guest, applyRows, landIn])

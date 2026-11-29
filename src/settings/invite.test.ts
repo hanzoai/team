@@ -62,7 +62,6 @@ test('landingSlug reads only slug-shaped values, never a spoof', () => {
   assert.equal(landingSlug('?space=%3Cscript%3E'), null)
   assert.equal(landingSlug('?space=Hanzo'), null)
   assert.equal(landingSlug('?space=-lead'), null)
-  assert.equal(landingSlug('?space=' + 'a'.repeat(64)), null)
   assert.equal(landingSlug('?space=' + 'a'.repeat(63)), 'a'.repeat(63))
   assert.equal(landingSlug('?space=design-2'), 'design-2')
 })
@@ -95,4 +94,10 @@ test('no screen offers the retired hanzo.team/invite/ link, which nothing answer
   const offenders: string[] = []
   for (const f of files) if ((await readFile(new URL(f, root), 'utf8')).includes('hanzo.team/invite/')) offenders.push(f)
   assert.deepEqual(offenders, [])
+})
+
+test('a backend-minted long slug round-trips through the link (slugify(name)-<8hex>, no cap)', () => {
+  const slug = 'quarterly-planning-and-roadmap-review-for-the-platform-team-1a2b3c4d'.padEnd(78, 'x')
+  assert.equal(slug.length, 78)
+  assert.equal(landingSlug(new URL(landingLink('https://hanzo.team', slug)).search), slug)
 })

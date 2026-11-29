@@ -38,7 +38,7 @@ const field = {
 
 export function InviteSection() {
   const { guest, standing } = useSession()
-  const { current, role: held } = useSpace()
+  const { current, role: held, refusal: planeRefusal } = useSpace()
   const { roster } = useWorkspace()
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<InviteRole>('member')
@@ -62,7 +62,11 @@ export function InviteSection() {
   if (held === null) {
     return (
       <SettingsSectionCard title={title}>
-        <SettingsRow last title={`Checking your role in ${name}…`} />
+        <SettingsRow
+          last
+          title={planeRefusal ? `Your role in ${name} could not be read` : `Checking your role in ${name}…`}
+          description={planeRefusal?.message}
+        />
       </SettingsSectionCard>
     )
   }

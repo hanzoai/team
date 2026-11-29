@@ -115,10 +115,12 @@ export const landingLink = (origin: string, slug: string) => `${origin}/?${LANDI
 /**
  * A space slug's shape. The account plane states no rule of its own for
  * `workspaceUrl`, so this is the conservative one: lower-case letters, digits
- * and hyphens, starting with a letter or digit, at most 63 long. Anything else
+ * and hyphens, starting with a letter or digit. No length cap: the backend
+ * mints `slugify(name)-<8 hex>` with none (cloud apps/team account_store.go),
+ * so a cap here would ignore links the form itself hands out. Anything else
  * on the address is not a space and is never read, echoed or sent.
  */
-const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/
+const SLUG = /^[a-z0-9][a-z0-9-]*$/
 
 export const landingSlug = (search: string): string | null => {
   const slug = new URLSearchParams(search).get(LANDING)?.trim() ?? ''
