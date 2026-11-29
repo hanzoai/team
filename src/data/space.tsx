@@ -213,6 +213,8 @@ export const Space = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     if (!slug || guest) return
     localStorage.setItem(LAST, slug)
+    // A new space starts clean: an earlier space's refusal is not this one's.
+    setRefusal(null)
     const next = new Socket(slug)
     setPlane(next)
     const stop = next.observe(setConnection)
