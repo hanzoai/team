@@ -48,6 +48,7 @@ import {
   type RosterMember,
 } from '~/workspace/store.ts'
 import { CreateBotModal, LiveRoomCard, MemberDeskCard, RunBotModal } from './OfficeParts.tsx'
+import { useWidth } from '~/shell/useWidth.ts'
 
 type FilterMode = 'all' | 'humans' | 'bots'
 
@@ -83,9 +84,7 @@ export function OfficeWorkspace() {
   const [runPrompt, setRunPrompt] = useState('')
   const [runBusy, setRunBusy] = useState(false)
   const [runResult, setRunResult] = useState<{ id?: string; status: string; output?: string; error?: string } | null>(null)
-  const [stageWidth, setStageWidth] = useState(() =>
-    typeof window === 'undefined' ? 1440 : window.innerWidth,
-  )
+  const [stageWidth, onStageLayout] = useWidth()
   const showSideRoster = stageWidth >= 920
 
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0] ?? null
@@ -187,9 +186,7 @@ export function OfficeWorkspace() {
       minH={0}
       style={{ backgroundColor: paint.panel }}
       data-testid="office-roam-workspace"
-      onLayout={(e: { nativeEvent: { layout: { width: number } } }) =>
-        setStageWidth(e.nativeEvent.layout.width)
-      }
+      onLayout={onStageLayout}
     >
       <YStack flex={1} minW={0} minH={0} position="relative">
         <XStack

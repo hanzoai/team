@@ -1,5 +1,5 @@
 import { Box, Button, SizableText, XStack, YStack } from '@hanzo/ui'
-import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-react'
+import { ExternalLink, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { v1 } from '~/data/api.ts'
@@ -8,6 +8,7 @@ import { call } from '~/data/http.ts'
 import { useSession } from '~/data/session.tsx'
 import { useSpace } from '~/data/space.tsx'
 import { paint, round, rung } from '~/theme/theme.ts'
+import { InviteSection } from './Invite.tsx'
 import { billingUrl, DEFAULT_TEAM_SETTINGS, useTeamSettings } from './preferences.ts'
 import {
   getTauriInvoke,
@@ -390,42 +391,14 @@ export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void 
   const { current } = useSpace()
   const { settings, updateSettings, resetSetting } = useTeamSettings()
   const d = DEFAULT_TEAM_SETTINGS
-  const [copied, setCopied] = useState(false)
-
-  const orgSlug = current?.org ?? 'hanzo'
-  const inviteUrl = `https://hanzo.team/invite/${orgSlug}`
-
-  const copyInvite = () => {
-    void navigator.clipboard?.writeText(inviteUrl)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
   return (
     <YStack gap={22} width="100%" data-testid="settings-access-panel">
+      <InviteSection />
+
       <SettingsSectionCard
         title="Sharing & Workspace Access"
-        description="Manage organization invite links, guest channel boundaries, and hanzo.id SSO."
+        description="Guest channel boundaries and hanzo.id SSO."
       >
-        <SettingsRow
-          title="Workspace invite link"
-          description={inviteUrl}
-          control={
-            <Button size="sm" variant="outline" rounded={round.field} onPress={copyInvite}>
-              <XStack items="center" gap={5}>
-                {copied ? (
-                  <Check size={12} color={paint.speaking} />
-                ) : (
-                  <Copy size={12} color={paint.accent} />
-                )}
-                <SizableText size={rung.small} style={{ color: paint.ink }}>
-                  {copied ? 'Copied' : 'Copy link'}
-                </SizableText>
-              </XStack>
-            </Button>
-          }
-        />
-
         <SettingsRow
           title="Single Sign-On via hanzo.id"
           description="Require verified Hanzo IAM passkey, OIDC, or GitHub SSO for organization members."
