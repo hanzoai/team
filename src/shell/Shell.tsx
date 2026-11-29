@@ -225,8 +225,10 @@ export const Shell = ({ children }: ShellProps) => {
           style={{ backgroundColor: paint.panel }}
           data-parity-key="shell.main"
           data-testid="team-main-stage"
+          position="relative"
         >
           {children}
+          {wide ? null : <RightPane full />}
         </YStack>
 
         {/* Col 4: 296px Contextual Right Pane (Mattermost Thread RHS or Workforce Roster) */}

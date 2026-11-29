@@ -27,6 +27,8 @@ export function WorkspaceBridge() {
   const { standing: sessionStanding, who, guest } = useSession()
   const { all, current, choose, plane, connection } = useSpace()
   const hydratedKeyRef = useRef<string>('')
+  const checkedAsRef = useRef<string>('')
+  const hydrationRef = useRef<Promise<string> | null>(null)
 
   // Wire org switching from Guild Rail / Sidebar straight to <Space>.choose(slug)
   useEffect(() => {
@@ -58,20 +60,35 @@ export function WorkspaceBridge() {
     syncSpacesList(all, current)
   }, [all, current])
 
-  // Hydrate full live workspace state when active space changes
+  // Hydrate full live workspace state once per space. The REST reads do not
+  // need the transactor's account, which arrives a round trip later; keying on
+  // it fetched all eight endpoints a second time on every load. When that
+  // account turns out to differ from the identity the first read was labelled
+  // with, everything is read again as that account.
   useEffect(() => {
     if (sessionStanding !== 'in' || guest || !current?.uuid) return
     const accountId = bareAccount(plane?.account ?? '')
-    const key = `${current.uuid}:${accountId}`
-    if (hydratedKeyRef.current === key) return
-    hydratedKeyRef.current = key
-    void hydrateWorkspaceFromBackend({
-      spaceUuid: current.uuid,
-      spaceSlug: current.url,
-      spaces: all,
-      current,
-      accountId: accountId || undefined,
-    })
+    const space = current
+    const hydrate = () =>
+      hydrateWorkspaceFromBackend({
+        spaceUuid: space.uuid,
+        spaceSlug: space.url,
+        spaces: all,
+        current: space,
+        accountId: accountId || undefined,
+      })
+    if (hydratedKeyRef.current !== space.uuid) {
+      hydratedKeyRef.current = space.uuid
+      checkedAsRef.current = accountId
+      hydrationRef.current = hydrate()
+      return
+    }
+    if (!accountId || accountId === checkedAsRef.current) return
+    checkedAsRef.current = accountId
+    hydrationRef.current = (hydrationRef.current ?? Promise.resolve('')).then((labelledAs) =>
+      // A space switched away from meanwhile is not re-read as this account.
+      hydratedKeyRef.current !== space.uuid || bareAccount(labelledAs) === accountId ? labelledAs : hydrate(),
+    )
   }, [sessionStanding, guest, current, all, plane?.account])
 
   // Subscribe to real-time transactor WebSocket broadcasts for live messages, replies, channels & roster

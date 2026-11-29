@@ -20,7 +20,14 @@ import { useSpace, type Standing } from '~/data/space.tsx'
 import { issues, keys, people, projects, statuses } from '~/data/tracker.ts'
 import { buildNote } from '~/inbox/build.ts'
 import { serve, useUnseen } from '~/inbox/feed.ts'
-import { setHandoffSpace, syncBoardHandoffs, usePendingApprovals } from '~/handoff/store.ts'
+import {
+  publishBoardIssues,
+  setBoardStatus,
+  useBoardView,
+  setHandoffSpace,
+  syncBoardHandoffs,
+  usePendingApprovals,
+} from '~/handoff/store.ts'
 import { setNotices, setTodo } from '~/shell'
 import type { Standby } from '~/tracker/board/standby.ts'
 import type { Person, Source as Board } from '~/tracker/board/model.ts'
@@ -128,10 +135,6 @@ export const Serve = () => {
     })
   }, [plane, current, standing])
 
-  useEffect(() => {
-    setHandoffSpace(current?.uuid ?? 'default')
-  }, [current?.uuid])
-
   return (
     <>
       <HandoffsBridge />
@@ -144,14 +147,30 @@ export const Serve = () => {
 /** Keeps the Approval Inbox synced with every handed-off issue in the open space. */
 const HandoffsBridge = () => {
   const { guest } = useSession()
+  const { current, standing } = useSpace()
   const source = handoffSource(useBoard(), guest)
+  const space = current?.uuid ?? 'default'
+  const { attempt } = useBoardView()
+  const held = source ? null : standingIs(standing)
   useEffect(() => {
+    // No board to read still says which of the three it is, as the feed does.
+    if (held === 'nowhere') publishBoardIssues([])
+    else if (held === 'refused') setBoardStatus({ phase: 'error', message: 'Your workspace is not answering.' })
+  }, [held])
+  useEffect(() => {
+    // The space first: setting it clears the board's records, so it must
+    // precede this watch's first sync rather than land after it and wipe it.
+    setHandoffSpace(space)
     if (!source) return
+    setBoardStatus({ phase: 'loading' })
     return source.watch(
-      (next) => syncBoardHandoffs(next, source),
-      () => {},
+      (next) => {
+        syncBoardHandoffs(next, source)
+        publishBoardIssues(next)
+      },
+      (err) => setBoardStatus({ phase: 'error', message: err.message || 'The board could not be read.' }),
     )
-  }, [source])
+  }, [source, attempt, space])
   return null
 }
 

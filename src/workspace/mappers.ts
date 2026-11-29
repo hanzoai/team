@@ -5,6 +5,7 @@
 import type { BotMemberDto, CloudAgentDto } from '../data/agents.ts'
 import { bareAccount, isUuid } from '../data/model.ts'
 import {
+  decodeMentionsForDisplay,
   teamAvatarUrl,
   type TeamChannelDto,
   type TeamDocDto,
@@ -99,6 +100,27 @@ export const AGENT_ONLY = 'agent:'
 
 /** Whether a roster row is an account a DM, a mention or a handoff can name. */
 export const hasAccount = (member: { id: string }): boolean => !member.id.startsWith(AGENT_ONLY)
+
+/**
+ * Where a displayed `@handle` opens: a direct conversation with that member.
+ * Undefined for a token that names nobody, an agent with no account (nothing
+ * can be opened with it), or the reader themself (`me`, bare or full id).
+ */
+export function mentionHref(
+  handle: string,
+  roster: readonly { id: string; handle?: string; name: string }[],
+  me?: string,
+): string | undefined {
+  const want = handle.replace(/^@/, '').trim().toLowerCase()
+  if (!want) return undefined
+  const hit = roster.find((m) => (m.handle || m.name).trim().toLowerCase() === want)
+  if (!hit || !hasAccount(hit)) return undefined
+  if (me && bareAccount(hit.id) === bareAccount(me)) return undefined
+  return `/chat/with-${encodeURIComponent(hit.id)}`
+}
+
+/** What a row with no account says in place of a control that cannot work (as on /people). */
+export const NOT_A_MEMBER = 'Not a member yet'
 
 export function mapMembersToRoster(
   spaceUuid: string,
@@ -267,6 +289,25 @@ export function mapDtoToMessage(
   }
 }
 
+/**
+ * Where an inbox row opens: the exact message, the reply inside its thread, or
+ * the document it was a comment on. Undefined when the item names no record —
+ * the backend files an assignment with neither a channel nor a document.
+ */
+export function inboxTarget(item: Pick<TeamInboxItemDto, 'channel' | 'doc' | 'thread' | 'message'>): string | undefined {
+  if (item.channel) {
+    const room = `/chat/${encodeURIComponent(item.channel)}`
+    if (item.thread) {
+      const reply = item.message?.id ? `&msg=${encodeURIComponent(item.message.id)}` : ''
+      return `${room}?thread=${encodeURIComponent(item.thread)}${reply}`
+    }
+    if (item.message?.id) return `${room}?msg=${encodeURIComponent(item.message.id)}`
+    return room
+  }
+  if (item.doc) return `/spaces/${encodeURIComponent(item.doc)}`
+  return undefined
+}
+
 export function mapInboxToAttention(
   items: readonly TeamInboxItemDto[],
   roster: readonly RosterMember[],
@@ -294,9 +335,11 @@ export function mapInboxToAttention(
       agentHandle: author?.handle ?? 'member',
       badgeText: author ? author.shortName.slice(0, 4).toUpperCase() : reasonLabel.slice(0, 4),
       avatar: author?.avatar,
-      title: item.message?.text?.split('\n')[0]?.slice(0, 110) || `${reasonLabel} in ${channelLabel}`,
+      title:
+        decodeMentionsForDisplay(item.message?.text ?? '', roster).split('\n')[0]?.slice(0, 110) ||
+        `${reasonLabel} in ${channelLabel}`,
       subtitle: `${author?.name ?? 'Teammate'} · ${channelLabel} · ${formatClock(item.createdOn)}`,
-      targetPath: item.channel ? `/chat/${item.channel}` : '/inbox',
+      targetPath: inboxTarget(item) ?? '/inbox',
       channelId: item.channel,
       threadId: item.thread,
       createdOn: item.createdOn,

@@ -10,7 +10,7 @@
  * transactor plane without requiring a server schema migration.
  */
 import type { Issue, IssuePatch, Status } from '../tracker/board/model.ts'
-import { parseChatSource } from '../tracker/source.ts'
+import { chatSourceHref, parseChatSource } from '../tracker/source.ts'
 
 export type ApprovalState = 'none' | 'pending' | 'approved' | 'changes_requested'
 
@@ -49,8 +49,16 @@ export interface HandoffMeta {
   sourceMessageId?: string
 }
 
+/** An `@owner` message the board's issue exists for but that never posted: where, and what. */
+export interface NotPosted {
+  roomId: string
+  text: string
+}
+
 export interface HandoffRecord {
   id: string
+  /** Set while the handoff's message has not posted; Send again clears it. */
+  notPosted?: NotPosted
   issueId?: string
   issueKey?: string
   title: string
@@ -197,6 +205,20 @@ export function handoffNextAction(meta: HandoffMeta): string {
   }
 }
 
+/**
+ * Who the work is waiting on, in one short line: the reviewer once a
+ * deliverable is in and approval is pending (a bot that delivered no longer
+ * holds it), the owner while they are revising, otherwise the owner.
+ */
+export function handoffWaitingOn(meta: HandoffMeta): string {
+  const actor = ownerActor(meta.owner)
+  if (meta.approvalState === 'pending' && meta.deliverable) {
+    return `Waiting on ${meta.handedOffBy.trim() || 'Reviewer'} · review`
+  }
+  if (meta.approvalState === 'changes_requested') return `Waiting on ${actor} · revise`
+  return `Owner ${actor}`
+}
+
 /** Initiate a handoff to a person or `@bot`. */
 export function createHandoff(input: {
   owner: HandoffOwner
@@ -331,7 +353,8 @@ export function issueHandoffPatch(
 
   return {
     description: formatHandoff(body, meta),
-    assigneeId: meta.owner.id,
+    // An owner with no id is nobody on the platform: write no assignee rather than invent one.
+    ...(meta.owner.id ? { assigneeId: meta.owner.id } : {}),
     status,
     done,
     labels: handoffLabels(issue.labels, meta.approvalState, Boolean(meta.deliverable)),
@@ -410,6 +433,21 @@ export function applyMention(text: string, candidateName: string): string {
   const insert = `@${candidateName.trim()} `
   if (!active) return text ? `${text.trimEnd()} ${insert}` : insert
   return text.slice(0, active.start) + insert
+}
+
+/**
+ * Where a handoff's deliverable came from: its tracker issue (opened in the
+ * drawer), else the exact chat message it was handed off from.
+ */
+export function handoffOriginHref(record: Pick<HandoffRecord, 'issueId' | 'meta'>): string | undefined {
+  if (record.issueId) return `/issues?issue=${encodeURIComponent(record.issueId)}`
+  const { sourceRoomId, sourceRoomName, sourceMessageId } = record.meta
+  if (!sourceRoomId) return undefined
+  return chatSourceHref({
+    roomId: sourceRoomId,
+    roomName: sourceRoomName ?? '',
+    ...(sourceMessageId ? { messageId: sourceMessageId } : {}),
+  })
 }
 
 /** Convert an Issue with handoff metadata into a `HandoffRecord`, or null if none. */

@@ -101,6 +101,7 @@ export function IssueDrawer({
   const [confirming, setConfirming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const [noOwner, setNoOwner] = useState(false)
   const [approvalRequired, setApprovalRequired] = useState(handoff?.approvalRequired ?? true)
   const [handoffNextActionInput, setHandoffNextActionInput] = useState('')
   const [deliverableSummary, setDeliverableSummary] = useState(handoff?.deliverable?.summary ?? '')
@@ -131,6 +132,7 @@ export function IssueDrawer({
     setReviewNote('')
     setHandoffNextActionInput('')
     setShowPriorVersions(false)
+    setNoOwner(false)
   }, [issue.id])
 
   const removeIssue = async () => {
@@ -166,6 +168,7 @@ export function IssueDrawer({
   }
 
   const handOffTo = (person: Person) => {
+    setNoOwner(false)
     const meta = createHandoff({
       owner: {
         id: person.id,
@@ -196,12 +199,14 @@ export function IssueDrawer({
     const clean = deliverableSummary.trim()
     if (!clean) return
     const assignee = issue.people[0]
+    // No handoff and nobody assigned: no owner to record it for. Never invent one.
+    if (!handoff && !assignee) return setNoOwner(true)
     const base =
       handoff ??
       createHandoff({
         owner: {
-          id: assignee?.id ?? 'owner',
-          name: assignee?.name ?? actorName,
+          id: assignee!.id,
+          name: assignee!.name,
           kind: assignee?.bot ? 'bot' : 'person',
           face: assignee?.face,
         },
@@ -871,6 +876,11 @@ export function IssueDrawer({
                   </SizableText>
                 </Button>
               </XStack>
+              {noOwner && !issue.people[0] ? (
+                <SizableText data-testid="drawer-no-owner" role="alert" fontSize={rung.chip} color="$soft">
+                  Assign this issue to someone before recording a result. Nothing was saved.
+                </SizableText>
+              ) : null}
             </YStack>
 
             {/* Reviewer Approval Controls */}

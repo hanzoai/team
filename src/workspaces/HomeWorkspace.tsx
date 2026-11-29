@@ -1,19 +1,26 @@
 /**
  * Hanzo Team Home Workspace (`/home`)
  *
- * Wired to real workspace channels, members, agents, and `/v1/team/inbox` notifications.
+ * What is waiting on a decision (the handoff store's pending approvals), who
+ * holds the open work (the board's issues, by owner's name), and what changed
+ * (the `/v1/team/inbox` notifications) — each row opens the record it names.
  */
 import { Popover } from '@hanzo/gui'
 import { ScrollArea, SizableText, Textarea, XStack, YStack } from '@hanzo/ui'
-import { ArrowUp, AtSign, ChevronRight, Plus } from '@hanzogui/lucide-icons-2'
-import { useState } from 'react'
+import { ArrowUp, AtSign, Bot, ChevronRight, Plus, User } from '@hanzogui/lucide-icons-2'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import { retryBoard, useBoardView } from '~/handoff/store.ts'
+import { buildHomeSummary } from '~/home/summary.ts'
+import { PendingApprovals, Quiet, Refused, usePendingCount } from '~/inbox/Pending.tsx'
 import { press } from '~/shell/press.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
+import { formatDueDate } from '~/tracker/source.ts'
 import {
   markAttentionRead,
+  refreshInboxFromBackend,
   sendWorkspaceMessage,
   setComposerModel,
   useWorkspace,
@@ -31,7 +38,7 @@ function greetingByHour(): string {
 
 export function HomeWorkspace() {
   const navigate = useNavigate()
-  const { attention, inboxUnread, composerModel, roster, channels, currentUser, hydrating } = useWorkspace()
+  const { attention, inboxUnread, inboxError, composerModel, roster, channels, currentUser, hydrating } = useWorkspace()
   const { settings, chat } = useTeamSettings()
   const effortLabel =
     settings.effortDisplay === 'bars'
@@ -110,36 +117,40 @@ export function HomeWorkspace() {
           </YStack>
 
           {/* 3 Real Metric Tiles */}
-          <XStack gap={12} flexWrap="wrap">
+          <XStack gap={8} $md={{ gap: 12 }}>
             <MetricTile
-              count={String(publicChannelCount)}
+              count={hydrating ? '' : String(publicChannelCount)}
               label="Channels"
               onPress={() => navigate(primaryChannel ? `/chat/${primaryChannel.id}` : '/chat')}
             />
             <MetricTile
-              count={String(activeBotsCount)}
+              count={hydrating ? '' : String(activeBotsCount)}
               label="Active bots"
+              short="Bots"
               onPress={() => navigate('/office')}
             />
             <MetricTile
-              count={String(inboxUnread)}
+              count={inboxError || hydrating ? '' : String(inboxUnread)}
               label="Unread inbox"
+              short="Unread"
               onPress={() => navigate('/inbox')}
             />
           </XStack>
 
-          {/* Real Inbox / Attention Rows */}
+          <Decisions />
+
+          <Owners />
+
+          {/* Recent changes: the inbox's notifications, each opening where it happened */}
           <YStack gap={8}>
             <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }} pb={4}>
-              Needs your attention
+              Recent changes
             </SizableText>
 
-            {attention.length === 0 ? (
-              <YStack p={18} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
-                <SizableText fontSize={13} style={{ color: paint.dim }}>
-                  {hydrating ? 'Loading inbox notifications…' : 'All caught up — no unread mentions or notifications.'}
-                </SizableText>
-              </YStack>
+            {inboxError ? (
+              <Refused testId="home-recent-error" what="Couldn't load recent changes" why={inboxError} onRetry={() => void refreshInboxFromBackend()} />
+            ) : attention.length === 0 ? (
+              <Quiet>{hydrating ? 'Loading inbox notifications…' : 'All caught up — no unread mentions or notifications.'}</Quiet>
             ) : (
               <YStack>
                 {attention.slice(0, 6).map((item, idx) => (
@@ -368,32 +379,146 @@ export function HomeWorkspace() {
 function MetricTile({
   count,
   label,
+  short = label,
   onPress,
 }: {
   count: string
   label: string
+  /** The label at phone width, where three tiles share one row. */
+  short?: string
   onPress: () => void
 }) {
   return (
     <YStack
       {...press(onPress, `${count} ${label}`)}
       flex={1}
-      minW={156}
-      px={20}
-      py={16}
-      gap={6}
+      minW={0}
+      px={12}
+      py={10}
+      gap={2}
+      $md={{ minW: 156, px: 20, py: 16, gap: 6 }}
       rounded={14}
       borderWidth={1}
       style={{ backgroundColor: paint.card, borderColor: paint.border }}
       hoverStyle={{ background: paint.elevated }}
       focusVisibleStyle={ring}
     >
-      <SizableText fontSize={23} fontWeight="600" style={{ color: paint.ink }}>
-        {count}
+      <SizableText fontSize={18} lineHeight={24} $md={{ fontSize: 23, lineHeight: 30 }} fontWeight="600" style={{ color: paint.ink }}>
+        {count || '\u00a0'}
       </SizableText>
-      <SizableText fontSize={12} style={{ color: paint.dim }}>
+      <SizableText fontSize={11.5} numberOfLines={1} $md={{ display: 'none' }} style={{ color: paint.dim }}>
+        {short}
+      </SizableText>
+      <SizableText fontSize={12} numberOfLines={1} display="none" $md={{ display: 'flex' }} style={{ color: paint.dim }}>
         {label}
       </SizableText>
+    </YStack>
+  )
+}
+
+/** A section's heading, with how many rows it holds once that is known. */
+function Heading({ title, count }: { title: string; count?: number }) {
+  return (
+    <XStack items="baseline" gap={8} pb={4}>
+      <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
+        {title}
+      </SizableText>
+      {count !== undefined ? (
+        <SizableText fontSize={12} style={{ color: paint.dim }}>
+          {String(count)}
+        </SizableText>
+      ) : null}
+    </XStack>
+  )
+}
+
+/** A quiet sentence standing where rows would be. */
+/**
+ * Pending decisions: the one handoff store, approved or sent back right here.
+ * Board-derived handoffs are only known once the board is read, so "none
+ * waiting" (and the count) is said only then.
+ */
+function Decisions() {
+  return (
+    <YStack gap={8} data-testid="home-decisions">
+      <Heading title="Waiting on a decision" count={usePendingCount()} />
+      <PendingApprovals testId="home-decisions" />
+    </YStack>
+  )
+}
+
+/** Open work grouped by who holds it, by name; each issue opens on the board. Read from the one board subscription. */
+function Owners() {
+  const navigate = useNavigate()
+  const { status, issues } = useBoardView()
+  const summary = useMemo(() => buildHomeSummary({ issues }), [issues])
+
+  return (
+    <YStack gap={8} data-testid="home-owners">
+      <Heading title="Open work by owner" count={status.phase === 'ready' ? summary.activeCount : undefined} />
+      {status.phase === 'error' ? (
+        <Refused testId="home-owners-error" what="Couldn't read the board" why={status.message} onRetry={retryBoard} />
+      ) : status.phase === 'loading' ? (
+        <Quiet>Loading the board…</Quiet>
+      ) : summary.owners.length === 0 ? (
+        <Quiet>No open issues.</Quiet>
+      ) : (
+        <YStack rounded={14} borderWidth={1} overflow="hidden" style={{ backgroundColor: paint.card, borderColor: paint.border }}>
+          {summary.owners.map((owner, idx) => (
+            <YStack
+              key={owner.id}
+              px={14}
+              py={12}
+              gap={6}
+              borderTopWidth={idx > 0 ? 1 : 0}
+              style={{ borderTopColor: paint.rule }}
+              data-testid={`home-owner-${owner.id}`}
+            >
+              <XStack items="center" justify="space-between" gap={8}>
+                <XStack items="center" gap={6} minW={0} flex={1}>
+                  {owner.bot ? <Bot size={14} color={paint.ink} /> : <User size={14} color={paint.ink} />}
+                  <SizableText fontSize={13.5} fontWeight="600" numberOfLines={1} style={{ color: paint.ink }}>
+                    {owner.name}
+                  </SizableText>
+                </XStack>
+                <SizableText fontSize={12} style={{ color: owner.overdue > 0 ? paint.alert : paint.dim }}>
+                  {owner.overdue > 0 ? `${owner.active} open · ${owner.overdue} overdue` : `${owner.active} open`}
+                </SizableText>
+              </XStack>
+              {owner.issues.slice(0, 4).map((issue) => (
+                <XStack
+                  key={issue.id}
+                  {...press(() => navigate(`/issues?issue=${encodeURIComponent(issue.id)}`), `Open ${issue.key}`)}
+                  px={8}
+                  py={5}
+                  gap={8}
+                  rounded={6}
+                  items="center"
+                  hoverStyle={{ background: paint.rowHover }}
+                  focusVisibleStyle={ring}
+                >
+                  <SizableText
+                    fontSize={11.5}
+                    fontWeight="600"
+                    shrink={0}
+                    style={{ color: paint.mute, fontFamily: 'var(--font-mono)' }}
+                  >
+                    {issue.key}
+                  </SizableText>
+                  <SizableText fontSize={13} flex={1} numberOfLines={1} style={{ color: paint.fg }}>
+                    {issue.title}
+                  </SizableText>
+                  {issue.dueDate ? (
+                    <SizableText fontSize={11.5} shrink={0} style={{ color: paint.dim }}>
+                      {formatDueDate(issue.dueDate)}
+                    </SizableText>
+                  ) : null}
+                </XStack>
+              ))}
+            </YStack>
+          ))}
+        </YStack>
+      )}
     </YStack>
   )
 }

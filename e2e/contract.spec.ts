@@ -1,476 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
-import { body as zapBody, decode as zapDecode, encode as zapEncode, frame as zapFrame, Kind as ZapKind } from '../src/data/zap.ts'
+import { expect, test } from '@playwright/test'
 
-const SPACE_UUID = '1b4e2a27-e93f-4e94-a162-4a879b7d7940'
-const HUMAN_UUID = '2d4d67ab-30f1-474e-b81f-f60461852259'
-const DEV_UUID = '1ec93266-92cd-529b-b1ea-393ea25cb45f'
-const GENERAL_CH_ID = 'ch-general-1001'
-const THREAD_PARENT_ID = 'msg-parent-1001'
-
-function makeSyntheticJwt(claims: Record<string, unknown>): string {
-  const b64url = (obj: unknown) =>
-    Buffer.from(JSON.stringify(obj))
-      .toString('base64')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '')
-  return `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url(claims)}.sig`
-}
-
-interface ContractHarness {
-  requests: Array<{ method: string; path: string; body: unknown }>
-  livekitWsUrls: string[]
-  pageErrors: string[]
-  consoleErrors: string[]
-}
-
-async function setupContractHarness(page: Page): Promise<ContractHarness> {
-  const harness: ContractHarness = {
-    requests: [],
-    livekitWsUrls: [],
-    pageErrors: [],
-    consoleErrors: [],
-  }
-
-  const nowSec = Math.floor(Date.now() / 1000)
-  const accessToken = makeSyntheticJwt({
-    iss: 'https://hanzo.id',
-    aud: ['hanzo-app'],
-    sub: HUMAN_UUID,
-    name: 'Alice Engineer',
-    preferred_username: 'alice',
-    email: 'alice@hanzo.ai',
-    owner: 'hanzo',
-    iat: nowSec,
-    exp: nowSec + 3600,
-  })
-  const expiresAtMs = String((nowSec + 3600) * 1000)
-
-  await page.addInitScript(
-    ({ token, expMs }) => {
-      window.localStorage.setItem('hanzo_iam_access_token', token)
-      window.localStorage.setItem('hanzo_iam_expires_at', expMs)
-    },
-    { token: accessToken, expMs: expiresAtMs },
-  )
-
-  page.on('pageerror', (err) => harness.pageErrors.push(String(err)))
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      const txt = msg.text()
-      // Ignore expected WebSocket abort/close logs from intercepted mock WS in offline E2E
-      if (/WebSocket|live\.hanzo\.ai|transactor/i.test(txt)) return
-      harness.consoleErrors.push(txt)
-    }
-  })
-
-  // Stateful mock backend implementing the exact live production API contract
-  const agents = [
-    {
-      id: 'agent-dev-1',
-      name: 'dev',
-      model: 'zen6-coder',
-      description: 'Engineering specialist',
-      instructions: 'Help with code',
-      status: 'ready',
-      executionMode: 'one-shot',
-    },
-  ]
-
-  const messages: Array<Record<string, unknown>> = [
-    {
-      id: THREAD_PARENT_ID,
-      channel: GENERAL_CH_ID,
-      author: DEV_UUID,
-      text: 'Production build is green and live contract is active.',
-      mentions: [],
-      createdOn: Date.now() - 60_000,
-      replies: 1,
-      reactions: [],
-      files: [],
-    },
-  ]
-
-  // Intercept LiveKit WebSocket connection attempts from Room.connect()
-  await page.routeWebSocket(/wss:\/\/live\.hanzo\.ai\/.*/, (ws) => {
-    harness.livekitWsUrls.push(ws.url().split('?')[0]!)
-    // Keep socket open briefly so Room.connect attempt is cleanly observed
-    ws.onMessage(() => {
-      /* noop */
-    })
-  })
-
-  // Intercept transactor WebSocket and speak ZAP framing so `<Space>` settles cleanly offline
-  await page.routeWebSocket(/wss:\/\/api\.hanzo\.ai\/v1\/team\/transactor\/.*/, (ws) => {
-    ws.onMessage((msg) => {
-      const bytes = typeof msg === 'string' ? Buffer.from(msg) : new Uint8Array(msg)
-      const env = zapDecode(bytes)
-      if (!env) return
-      const text = zapBody(env)
-      if (text === 'ping') {
-        ws.send(Buffer.from(zapEncode({ id: 0, kind: ZapKind.response, method: '', payload: new TextEncoder().encode('pong!') })))
-        return
-      }
-      try {
-        const rpc = JSON.parse(text) as { id?: number; method?: string }
-        if (typeof rpc.id === 'number') {
-          const result = rpc.method === 'findAll' ? [] : { version: '1.0', serverVersion: 'e2e' }
-          ws.send(Buffer.from(zapFrame(rpc.id, ZapKind.response, rpc.method ?? '', { id: rpc.id, result })))
-        }
-      } catch {
-        /* ignore */
-      }
-    })
-  })
-
-  // Intercept IAM userinfo
-  await page.route(/https:\/\/hanzo\.id\/.*/, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        sub: HUMAN_UUID,
-        name: 'Alice Engineer',
-        preferred_username: 'alice',
-        email: 'alice@hanzo.ai',
-        owner: 'hanzo',
-      }),
-    })
-  })
-
-  // Intercept all Hanzo Cloud `/v1/*` contract routes
-  await page.route(/https:\/\/api\.hanzo\.ai\/v1\/.*/, async (route) => {
-    const req = route.request()
-    const url = new URL(req.url())
-    const path = url.pathname
-    const method = req.method().toUpperCase()
-    let body: unknown = null
-    const raw = req.postData()
-    if (raw) {
-      try {
-        body = JSON.parse(raw)
-      } catch {
-        body = raw
-      }
-    }
-    harness.requests.push({ method, path, body })
-
-    const json = (data: unknown, status = 200) =>
-      route.fulfill({
-        status,
-        contentType: 'application/json',
-        body: status === 204 ? '' : JSON.stringify(data),
-      })
-
-    if (path === '/v1/account/appearance') {
-      return json({ font: 'default', density: 'default' })
-    }
-
-    if (path === '/v1/team/account' && method === 'POST') {
-      const rpc = (body as { method?: string })?.method
-      if (rpc === 'getUserWorkspaces') {
-        return json({
-          result: [{ uuid: SPACE_UUID, name: 'Hanzo', url: 'hanzo', org: 'hanzo', role: 'OWNER' }],
-        })
-      }
-      if (rpc === 'selectWorkspace') {
-        return json({
-          result: {
-            token: makeSyntheticJwt({ account: HUMAN_UUID, workspace: SPACE_UUID }),
-            endpoint: 'wss://api.hanzo.ai/v1/team/transactor',
-            workspace: SPACE_UUID,
-            account: HUMAN_UUID,
-          },
-        })
-      }
-      return json({ result: {} })
-    }
-
-    if (path === '/v1/team/members') {
-      return json({
-        members: [
-          {
-            id: HUMAN_UUID,
-            name: 'Alice Engineer',
-            bot: false,
-            role: 'owner',
-            active: true,
-            presence: 'online',
-            personRef: `person-${HUMAN_UUID}`,
-          },
-          {
-            id: DEV_UUID,
-            name: 'dev',
-            bot: true,
-            role: 'member',
-            active: true,
-            presence: 'online',
-            personRef: `person-${DEV_UUID}`,
-          },
-        ],
-        degraded: [],
-      })
-    }
-
-    if (path === '/v1/team/channels' && method === 'GET') {
-      return json({
-        channels: [
-          {
-            id: GENERAL_CH_ID,
-            space: SPACE_UUID,
-            name: 'general',
-            topic: 'Live engineering room',
-            kind: 'public',
-            direct: false,
-            private: false,
-            archived: false,
-            members: [HUMAN_UUID, DEV_UUID],
-          },
-        ],
-      })
-    }
-
-    if (path === `/v1/team/channels/${GENERAL_CH_ID}/messages` && method === 'GET') {
-      return json({ messages })
-    }
-
-    if (path === `/v1/team/channels/${GENERAL_CH_ID}/messages` && method === 'POST') {
-      const payload = body as { space: string; text: string }
-      const created = {
-        id: `msg-${Date.now()}`,
-        channel: GENERAL_CH_ID,
-        author: HUMAN_UUID,
-        text: payload.text,
-        mentions: payload.text.includes(`<@${DEV_UUID}>`) ? [DEV_UUID] : [],
-        createdOn: Date.now(),
-        replies: 0,
-        reactions: [],
-        files: [],
-      }
-      messages.push(created)
-      return json(created, 201)
-    }
-
-    if (path === `/v1/team/messages/${THREAD_PARENT_ID}/replies` && method === 'GET') {
-      return json({
-        messages: [
-          {
-            id: 'reply-1',
-            channel: GENERAL_CH_ID,
-            thread: THREAD_PARENT_ID,
-            author: HUMAN_UUID,
-            text: 'Confirmed live thread reply.',
-            mentions: [],
-            createdOn: Date.now() - 10_000,
-            replies: 0,
-            reactions: [],
-            files: [],
-          },
-        ],
-      })
-    }
-
-    if (path.startsWith('/v1/team/messages/') && path.endsWith('/replies') && method === 'POST') {
-      const payload = body as { space: string; text: string }
-      const threadId = path.split('/')[4] || THREAD_PARENT_ID
-      return json(
-        {
-          id: `reply-${Date.now()}`,
-          channel: GENERAL_CH_ID,
-          thread: threadId,
-          author: DEV_UUID,
-          text: payload.text,
-          mentions: [],
-          createdOn: Date.now(),
-          replies: 0,
-          reactions: [],
-          files: [],
-        },
-        201,
-      )
-    }
-
-    // POST /v1/team/dms (cloud apps/team channel_members.go openDirect): {channel, created}
-    if (path === '/v1/team/dms' && method === 'POST') {
-      const members = [HUMAN_UUID, ...((body as { members?: string[] })?.members ?? [])]
-      return json(
-        {
-          channel: {
-            id: `dm-${members[1]}`,
-            space: SPACE_UUID,
-            name: '',
-            topic: '',
-            kind: 'direct',
-            direct: true,
-            private: true,
-            archived: false,
-            members,
-          },
-          created: true,
-        },
-        201,
-      )
-    }
-
-    if (path.startsWith('/v1/team/channels/dm-') && path.endsWith('/messages') && method === 'POST') {
-      const payload = body as { space: string; text: string }
-      return json(
-        {
-          id: `msg-dm-${Date.now()}`,
-          channel: path.split('/')[4],
-          author: HUMAN_UUID,
-          text: payload.text,
-          mentions: [],
-          createdOn: Date.now(),
-          replies: 0,
-          reactions: [],
-          files: [],
-        },
-        201,
-      )
-    }
-
-    if (path === '/v1/integrations') {
-      return json({ integrations: [{ provider: 'github', active: true }] })
-    }
-
-    if (path === '/v1/team/inbox') {
-      return json({
-        items: [
-          {
-            id: 'inbox-1',
-            space: SPACE_UUID,
-            reason: 'mention',
-            read: false,
-            archived: false,
-            createdOn: Date.now() - 30_000,
-            channel: GENERAL_CH_ID,
-            message: messages[0],
-          },
-        ],
-        unread: 1,
-      })
-    }
-
-    if (path === '/v1/team/docs') {
-      return json({
-        teamspaces: [{ id: 'ts-1', name: 'Engineering', private: false, archived: false }],
-        docs: [
-          {
-            id: 'doc-1',
-            space: SPACE_UUID,
-            teamspace: 'ts-1',
-            title: 'Architecture Spec',
-            rank: 'a',
-            author: HUMAN_UUID,
-            createdOn: Date.now() - 120_000,
-            modifiedOn: Date.now() - 60_000,
-            comments: 2,
-            collaborator: 'doc-collab-1',
-          },
-        ],
-      })
-    }
-
-    if (path === '/v1/meet/health') {
-      return json({ ready: true, service: 'meet', status: 'ok' })
-    }
-
-    if (path === '/v1/meet/session') {
-      return json({
-        identity: HUMAN_UUID,
-        name: 'Alice Engineer',
-        ws: 'wss://live.hanzo.ai',
-        spaces: [{ uuid: SPACE_UUID, name: 'Hanzo', url: 'hanzo', role: 'OWNER' }],
-      })
-    }
-
-    if (path === '/v1/meet/call') {
-      return json({
-        name: `${SPACE_UUID}:${url.searchParams.get('channel') || 'office-theater'}`,
-        ws: 'wss://live.hanzo.ai',
-        ready: true,
-      })
-    }
-
-    if (path === '/v1/meet/getToken' && method === 'POST') {
-      const lkToken = makeSyntheticJwt({
-        sub: HUMAN_UUID,
-        name: 'Alice Engineer',
-        video: { roomJoin: true, room: (body as { roomName?: string })?.roomName || 'office-theater' },
-        exp: nowSec + 3600,
-      })
-      return route.fulfill({
-        status: 200,
-        contentType: 'text/plain',
-        body: lkToken,
-      })
-    }
-
-    if (path === '/v1/bot/members') {
-      return json({
-        bots: [
-          {
-            id: 'agent-dev-1',
-            name: 'dev',
-            userId: DEV_UUID,
-            personRef: `person-${DEV_UUID}`,
-            active: true,
-          },
-        ],
-      })
-    }
-
-    if (path === '/v1/agents' && method === 'GET') {
-      return json({ agents })
-    }
-
-    if (path === '/v1/agents' && method === 'POST') {
-      const p = body as { name: string; model?: string; description?: string; instructions: string }
-      const created = {
-        id: 'agent-e2e-temp',
-        name: p.name,
-        model: p.model || 'zen6-coder',
-        description: p.description || 'Temporary E2E agent',
-        instructions: p.instructions,
-        status: 'ready',
-        executionMode: 'one-shot',
-      }
-      agents.push(created)
-      return json(created, 201)
-    }
-
-    if (path === '/v1/agents/agent-dev-1/run' && method === 'POST') {
-      return json({
-        id: 'run-dev-collab-1',
-        agentId: 'agent-dev-1',
-        status: 'ok',
-        output: 'Task completed on Zen worker.',
-        durationMs: 38,
-      })
-    }
-
-    if (path === '/v1/agents/agent-e2e-temp/run' && method === 'POST') {
-      return json({
-        id: 'run-e2e-1',
-        agentId: 'agent-e2e-temp',
-        status: 'ok',
-        output: 'E2E_OK',
-        durationMs: 42,
-      })
-    }
-
-    if (path === '/v1/agents/agent-e2e-temp' && method === 'DELETE') {
-      const idx = agents.findIndex((a) => a.id === 'agent-e2e-temp')
-      if (idx >= 0) agents.splice(idx, 1)
-      return json(null, 204)
-    }
-
-    return json({ ok: true })
-  })
-
-  return harness
-}
+import { DEV_UUID, GENERAL_CH_ID, HUMAN_UUID, SPACE_UUID, setupContractHarness, type PlaneDoc } from './harness.ts'
 
 test('all workspaces boot cleanly with real backend calls and zero hardcoded mocks', async ({ page }) => {
   const h = await setupContractHarness(page)
@@ -665,11 +195,10 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   expect(issuesText).not.toContain('TEAM-101')
 
   // 2. Settings -> Appearance persists theme preset across reload; Bridges shows live /v1/integrations status
-  // The banner opens on a timer (@hanzo/ui Consent waits 1.5s for a policy), so
-  // wait for it rather than sample once: a sample taken before it opens leaves
-  // it standing over the composer for the rest of the test.
   const cookieClose = page.getByRole('button', { name: 'Close and use essential cookies only' })
-  await cookieClose.click({ timeout: 5_000 }).catch(() => undefined)
+  // The shared harness refuses optional cookies whenever the notice opens; this
+  // covers a notice already up before the first press.
+  if (await cookieClose.isVisible().catch(() => false)) await cookieClose.click()
   await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
   await expect(page.getByTestId('hanzo-settings-modal')).toBeVisible()
   await page.getByTestId('settings-nav-appearance').click()
@@ -832,4 +361,167 @@ test('people directory: work goes to the exact 1:1 DM with its owner, and never 
   expect(postsTo(`dm-${DEV_UUID}`)).toBe(1)
   expect(postsTo(GROUP_DM)).toBe(0)
   expect(h.pageErrors).toEqual([])
+})
+
+// A board the transactor serves: one project, its statuses, two people stored
+// the platform's way (`Last,First`), and three open issues — one of them a
+// handoff waiting on an approval.
+const PROJECT_ID = 'proj-launch'
+const ADA_PERSON = 'person-ada'
+const GRACE_PERSON = 'person-grace'
+const handoff = {
+  owner: { id: GRACE_PERSON, name: 'Grace Hopper', kind: 'person' },
+  handedOffBy: 'Ada Lovelace',
+  handedOffAt: Date.now() - 600_000,
+  approvalRequired: true,
+  approvalState: 'pending',
+  deliverable: { summary: 'Release notes drafted', completedAt: Date.now() - 300_000, verified: false, version: 1 },
+}
+const boardByClass: Record<string, PlaneDoc[]> = {
+  'tracker:class:Project': [
+    { _id: PROJECT_ID, _class: 'tracker:class:Project', space: PROJECT_ID, modifiedOn: 1, name: 'Launch', identifier: 'LCH', sequence: 3 },
+  ],
+  'tracker:class:IssueStatus': [
+    { _id: 'st-todo', _class: 'tracker:class:IssueStatus', space: PROJECT_ID, modifiedOn: 1, name: 'Todo', category: 'tracker:issueStatusCategory:Unstarted' },
+    { _id: 'st-doing', _class: 'tracker:class:IssueStatus', space: PROJECT_ID, modifiedOn: 1, name: 'In Progress', category: 'tracker:issueStatusCategory:Started' },
+  ],
+  'contact:class:Person': [
+    { _id: ADA_PERSON, _class: 'contact:class:Person', space: 'contact', modifiedOn: 1, name: 'Lovelace,Ada', personUuid: HUMAN_UUID },
+    { _id: GRACE_PERSON, _class: 'contact:class:Person', space: 'contact', modifiedOn: 1, name: 'Hopper,Grace' },
+  ],
+  'tracker:class:Issue': [
+    { _id: 'iss-1', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Ship the release notes', status: 'st-doing', priority: 2, number: 1, assignee: GRACE_PERSON, description: `Draft and publish.\n\n<!-- hanzo:handoff:v1 ${JSON.stringify(handoff)} -->` },
+    { _id: 'iss-2', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Fix the login redirect', status: 'st-todo', priority: 3, number: 2, assignee: ADA_PERSON },
+    { _id: 'iss-3', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Review the pricing page', status: 'st-todo', priority: 3, number: 3, assignee: ADA_PERSON },
+  ],
+}
+
+const boardDocs = Object.values(boardByClass).flat()
+
+test('live /home shows the decisions waiting, open work by owner name, and recent changes that open their record', async ({ page }) => {
+  const h = await setupContractHarness(page, { docs: boardDocs })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+
+  const decisions = page.getByTestId('home-decisions')
+  await expect(decisions).toContainText('Ship the release notes', { timeout: 15_000 })
+
+  const owners = page.getByTestId('home-owners')
+  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('Ada Lovelace')
+  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('2 open')
+  await expect(owners.getByTestId(`home-owner-${GRACE_PERSON}`)).toContainText('Grace Hopper')
+  await expect(owners).not.toContainText('Lovelace,Ada')
+
+  await page.getByTestId('home-attention-inbox-1').click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${GENERAL_CH_ID}`))
+  await expect(page.getByText('Production build is green')).toBeVisible()
+  expect(h.pageErrors).toEqual([])
+})
+
+test('loading /home reads each workspace endpoint once', async ({ page }) => {
+  const h = await setupContractHarness(page)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  // Let a late second hydration (the old account-keyed one) have its chance to fire.
+  await page.waitForTimeout(1_500)
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs', '/v1/agents', '/v1/bot/members', '/v1/meet/health', '/v1/meet/session']) {
+    expect(h.requests.filter((r) => r.method === 'GET' && r.path === path).length, path).toBe(1)
+  }
+})
+
+test('/home says the board is loading, then what it could not read — never "0 waiting" or "[object Object]"', async ({ page }) => {
+  let release = () => {}
+  const hold = new Promise<void>((r) => (release = r))
+  const h = await setupContractHarness(page, {
+    docs: boardDocs,
+    faults: {
+      issues: { hold, error: { code: 'platform:status:Forbidden', message: 'not a member of this project' } },
+    },
+  })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+
+  const decisions = page.getByTestId('home-decisions')
+  await expect(decisions).toContainText('Loading the board', { timeout: 15_000 })
+  await expect(decisions).not.toContainText('No handoffs are waiting')
+  await expect(page.getByTestId('home-owners')).toContainText('Loading the board')
+
+  release()
+  await expect(page.getByTestId('home-decisions-error')).toContainText(
+    "Couldn't read the board",
+  )
+  await expect(page.getByTestId('home-decisions-error')).toContainText('not a member of this project (platform:status:Forbidden)')
+  await expect(page.getByTestId('home-owners-error')).toContainText('not a member of this project')
+  await expect(page.locator('body')).not.toContainText('[object Object]')
+  await expect(decisions).not.toContainText('No handoffs are waiting')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('/home says recent changes could not be loaded when the inbox fails, and leaves Unread blank', async ({ page }) => {
+  const h = await setupContractHarness(page, { faults: { inboxFails: true } })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('home-recent-error')).toContainText("Couldn't load recent changes", { timeout: 15_000 })
+  await expect(page.getByTestId('home-recent-error')).toContainText('Try again')
+  await expect(page.locator('body')).not.toContainText('All caught up')
+  const unread = page.getByRole('button', { name: /Unread inbox$/ })
+  await expect(unread).not.toContainText('0')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('/home reads the board through one subscription', async ({ page }) => {
+  const h = await setupContractHarness(page, { docs: boardDocs })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  await page.waitForTimeout(1_500)
+  // origin/main (5ae3a8b) reads issues 4 times on this load; Home must add no subscription of its own.
+  expect(h.findAlls.filter((c) => c === 'tracker:class:Issue').length).toBeLessThanOrEqual(4)
+})
+
+test('/home reads everything again as the transactor account when it differs from the first label', async ({ page }) => {
+  const h = await setupContractHarness(page, { faults: { planeAccount: DEV_UUID } })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs']) {
+    await expect.poll(() => h.requests.filter((r) => r.method === 'GET' && r.path === path).length, { message: path }).toBe(2)
+  }
+})
+
+test('/home with no space at all says there is nothing waiting, not "Loading the board" forever', async ({ page }) => {
+  const h = await setupContractHarness(page, { faults: { noSpaces: true } })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('home-decisions')).toContainText('No handoffs are waiting', { timeout: 15_000 })
+  await expect(page.getByTestId('home-owners')).toContainText('No open issues')
+  await expect(page.locator('body')).not.toContainText('Loading the board')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('the drawer refuses a result with no owner, and the refusal stays with that issue until someone is assigned', async ({ page }) => {
+  const docs = {
+    ...boardByClass,
+    'tracker:class:Issue': [
+      ...boardByClass['tracker:class:Issue']!,
+      { _id: 'iss-4', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Nobody holds this', status: 'st-todo', priority: 3, number: 4 },
+    ],
+  }
+  const h = await setupContractHarness(page, { docs: Object.values(docs).flat() })
+  const submit = async () => {
+    await page.getByPlaceholder(/Deliverable summary/).fill('Report ready')
+    await page.getByTestId('drawer-submit-deliverable').click()
+  }
+
+  await page.goto('/issues?issue=iss-4', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('issue-handoff-panel')).toBeVisible({ timeout: 15_000 })
+  await submit()
+  await expect(page.getByTestId('drawer-no-owner')).toBeVisible()
+  expect(h.txs).toEqual([])
+
+  // Another issue, opened in the same page (the drawer is not remounted).
+  await page.evaluate(() => { history.pushState(null, '', '/issues?issue=iss-2'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('textbox').first()).toHaveValue('Fix the login redirect')
+  await expect(page.getByTestId('drawer-no-owner')).toHaveCount(0)
+
+  await page.evaluate(() => { history.pushState(null, '', '/issues?issue=iss-4'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('textbox').first()).toHaveValue('Nobody holds this')
+  await submit()
+  await expect(page.getByTestId('drawer-no-owner')).toBeVisible()
+  await page.getByRole('button', { name: /assigned Ada$/ }).click()
+  await expect(page.getByTestId('drawer-no-owner')).toHaveCount(0)
 })

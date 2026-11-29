@@ -24,7 +24,6 @@ import { press } from '~/shell/press.ts'
 import { chatMaxWidthCssFor, useTeamSettings } from '~/settings/preferences.ts'
 import { detectComposerExecutableHint } from '~/tasks/executable.ts'
 import { paint, ring } from '~/theme/theme.ts'
-import { localBoardSource } from '~/workspace/board.ts'
 import {
   joinVoiceRoom,
   sendWorkspaceMessage,
@@ -51,10 +50,13 @@ export function PowerComposer({
   roomId,
   roomName,
   isDm = false,
+  onIssue,
 }: {
   roomId: string
   roomName: string
   isDm?: boolean
+  /** `/issue <title>` opens the new-issue form; absent while there is no board to file into. */
+  onIssue?: (title: string) => void
 }) {
   const { roster, composerModel } = useWorkspace()
   const { settings, chat } = useTeamSettings()
@@ -69,6 +71,7 @@ export function PowerComposer({
           ? 'High'
           : 'Medium'
   const [text, setText] = useState('')
+  const [refusal, setRefusal] = useState<string | null>(null)
   const [mentionOpen, setMentionOpen] = useState(false)
   const [slashOpen, setSlashOpen] = useState(false)
   const [modelOpen, setModelOpen] = useState(false)
@@ -85,10 +88,14 @@ export function PowerComposer({
       setText('')
       return
     }
-    if (clean.startsWith('/issue')) {
-      const title = clean.replace(/^\/issue\s*/, '').trim() || 'Follow-up engineering task'
-      void localBoardSource.add?.('todo', title)
-      void sendWorkspaceMessage(roomId, `Created tracker issue: **${title}**`)
+    setRefusal(null)
+    if (/^\/issue\b/.test(clean)) {
+      // A command, never a chat message: with no board it says so and posts nothing.
+      if (!onIssue) {
+        setRefusal('No tracker is connected to this workspace, so /issue cannot file an issue here.')
+        return
+      }
+      onIssue(clean.replace(/^\/issue\s*/, '').trim())
       setText('')
       return
     }
@@ -109,6 +116,12 @@ export function PowerComposer({
       width="100%"
       style={{ maxWidth: maxChatWidth, marginInline: settings.chatWidth === 'full' ? 0 : 'auto' }}
     >
+      {refusal ? (
+        <SizableText data-testid="composer-refusal" role="alert" fontSize={11.5} style={{ color: paint.alert }}>
+          {refusal}
+        </SizableText>
+      ) : null}
+
       {execHint ? (
         <XStack
           px={10}

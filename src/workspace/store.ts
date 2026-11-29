@@ -71,6 +71,8 @@ export type ComposerModel = 'enso' | 'enso-auto' | 'zen6-coder' | 'zen6-ultra'
 export interface ActiveThreadRef {
   roomId: string
   messageId: string
+  /** The replies, when the message they answer is older than the room's loaded page. */
+  replies?: ChatReplyItem[]
 }
 
 export interface OfficeToast {
@@ -118,6 +120,8 @@ export interface WorkspaceSnapshot {
   appearanceMode: AppearanceMode
   attention: readonly AttentionItem[]
   inboxUnread: number
+  /** Why `/v1/team/inbox` could not be read, or null once it was: an empty list is not a refusal. */
+  inboxError: string | null
   selectedFloor: 'ALL' | 'F4' | 'F3' | 'F2' | 'F1'
   officeBanner: OfficeToast | null
   spaces: readonly SpaceDeliverable[]
@@ -175,6 +179,7 @@ const createInitialSnapshot = (): WorkspaceSnapshot => {
     appearanceMode: readInitialAppearance(),
     attention: [],
     inboxUnread: 0,
+    inboxError: null,
     selectedFloor: 'ALL',
     officeBanner: null,
     spaces: [],
@@ -303,11 +308,11 @@ export async function hydrateWorkspaceFromBackend(opts: {
   spaces: readonly SpaceRow[]
   current: SpaceRow
   accountId?: string
-}): Promise<void> {
+}): Promise<string> {
   const { spaceUuid, spaces, current } = opts
-  if (!spaceUuid) return
+  if (!spaceUuid) return ''
 
-  emit({ ...state, hydrating: true, hydrateError: null, activeSpaceUuid: spaceUuid, activeOrgId: current.url })
+  emit({ ...state, hydrating: true, hydrateError: null, inboxError: null, activeSpaceUuid: spaceUuid, activeOrgId: current.url })
 
   const [membersRes, channelsRes, agentsRes, botMembersRes, inboxRes, docsRes, meetHealthRes, meetSessRes] =
     await Promise.allSettled([
@@ -383,6 +388,7 @@ export async function hydrateWorkspaceFromBackend(opts: {
     channels,
     attention,
     inboxUnread: inboxData.unread,
+    inboxError: inboxRes.status === 'rejected' ? reasonOf(inboxRes.reason, 'The inbox could not be read.') : null,
     spaces: deliveredSpaces,
     memory,
     meetReady: meetHealth ? meetHealth.ready : state.meetReady,
@@ -393,6 +399,7 @@ export async function hydrateWorkspaceFromBackend(opts: {
 
   const targetRoom = state.activeRoomId ?? channels.find((c) => c.kind === 'channel')?.id ?? channels[0]?.id
   if (targetRoom) void loadRoomMessages(targetRoom)
+  return myAccountId
 }
 
 export async function refreshChannelsFromBackend(): Promise<void> {
@@ -441,11 +448,19 @@ export async function refreshInboxFromBackend(): Promise<void> {
   if (!state.activeSpaceUuid) return
   try {
     const data = await listTeamInbox(state.activeSpaceUuid)
-    emit({ ...state, attention: mapInboxToAttention(data.items, state.roster, state.channels), inboxUnread: data.unread })
-  } catch {
-    /* ignore */
+    emit({
+      ...state,
+      attention: mapInboxToAttention(data.items, state.roster, state.channels),
+      inboxUnread: data.unread,
+      inboxError: null,
+    })
+  } catch (err) {
+    emit({ ...state, inboxError: reasonOf(err, 'The inbox could not be read.') })
   }
 }
+
+const reasonOf = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback
 
 export async function refreshDocsFromBackend(): Promise<void> {
   if (!state.activeSpaceUuid) return
@@ -514,11 +529,16 @@ export async function loadThreadReplies(messageId: string): Promise<ChatReplyIte
       createdOn: d.createdOn,
       body: d.text || '',
     }))
+    const loaded = state.messages.some((m) => m.id === messageId)
     emit({
       ...state,
       messages: state.messages.map((m) =>
         m.id === messageId ? { ...m, replies: mapped, replyCount: Math.max(m.replyCount, mapped.length) } : m,
       ),
+      // A thread opened by link on a message not in the loaded page still shows its replies.
+      ...(!loaded && state.activeThread?.messageId === messageId
+        ? { activeThread: { ...state.activeThread, replies: mapped } }
+        : {}),
     })
     return mapped
   } catch {
@@ -629,7 +649,16 @@ function scheduleBotReplyRefresh(roomId: string): void {
   }
 }
 
-export async function sendWorkspaceMessage(roomId: string, rawText: string): Promise<ChatMessageItem | null> {
+/**
+ * Post a message. A refused post stays in the room as a failed bubble with its
+ * own Try again — unless the caller owns the retry (`ownRetry`, as a handoff's
+ * Send again does), when the bubble is dropped so there is one way to re-post.
+ */
+export async function sendWorkspaceMessage(
+  roomId: string,
+  rawText: string,
+  opts: { ownRetry?: boolean } = {},
+): Promise<ChatMessageItem | null> {
   const body = rawText.trim()
   if (!body) return null
   const spaceUuid = state.activeSpaceUuid
@@ -658,9 +687,11 @@ export async function sendWorkspaceMessage(roomId: string, rawText: string): Pro
   if (!spaceUuid) {
     emit({
       ...state,
-      messages: state.messages.map((m) =>
-        m.id === tempId ? { ...m, pending: false, at: 'Not sent', failed: 'No active workspace connected.' } : m,
-      ),
+      messages: opts.ownRetry
+        ? state.messages.filter((m) => m.id !== tempId)
+        : state.messages.map((m) =>
+            m.id === tempId ? { ...m, pending: false, at: 'Not sent', failed: 'No active workspace connected.' } : m,
+          ),
     })
     return null
   }
@@ -681,7 +712,9 @@ export async function sendWorkspaceMessage(roomId: string, rawText: string): Pro
     const msg = err instanceof Error ? err.message : 'Message failed to send'
     emit({
       ...state,
-      messages: state.messages.map((m) => (m.id === tempId ? { ...m, pending: false, at: 'Failed', failed: msg } : m)),
+      messages: opts.ownRetry
+        ? state.messages.filter((m) => m.id !== tempId)
+        : state.messages.map((m) => (m.id === tempId ? { ...m, pending: false, at: 'Failed', failed: msg } : m)),
     })
     return null
   }

@@ -2,30 +2,36 @@
  * Send a handoff: the one sequence every surface that hands work out runs.
  *
  *   1. `createHandoff` — the record of who owns it and what happens next;
- *   2. the `@owner` message posted in the room the work is handed off in, so a
+ *   2. `track`, when given — the tracker issue for the work (a board write),
+ *      before anyone is told, so a refusal stops the handoff;
+ *   3. the `@owner` message posted in the room the work is handed off in, so a
  *      bot is woken and a person is told;
- *   3. `track`, when given — the tracker issue for the work (a board write);
  *   4. `addHandoffRecord` — the Approval Inbox and the room's strip show it.
  *
- * A message that does not post, or a `track` that throws, fails the whole
- * send: nothing is recorded as handed off that its owner was never told about
- * or that was meant to be on a board and is not.
+ * A `track` that throws stops the send before anyone is told: nothing is
+ * recorded. A message that does not post with no board write records nothing
+ * either. But a message that does not post AFTER the board took the issue is
+ * not thrown away: the issue exists and names its owner, so the handoff is
+ * recorded and marked "not posted" in the store (`markNotPosted`, kept across
+ * a reload), and `HandoffNotPosted` tells the caller only the message is
+ * missing. `resendHandoffPost` (store.ts) is the one way to send it again: it
+ * posts that same message once, files nothing, and clears the mark.
  *
- * Filing on a board, as the chat does it:
+ * Filing on a board, as the chat does it: `Source.add` answers the created
+ * issue's id, and the caller reads that issue back for its real key, so the
+ * message and any error name the issue that exists (`ENG-8`, not `ENG`):
  *
- *   sendHandoff({ ...input, issueKey: project.identifier }, post, {
- *     track: (meta) =>
- *       board.add('progress', input.title, {
+ *   sendHandoff(input, post, {
+ *     track: async (meta) => {
+ *       const issueId = await board.add('progress', input.title, {
  *         description: formatHandoff(input.brief, meta),
  *         assigneeId: input.owner.id,
  *         labels: handoffLabels([], meta.approvalState, false),
  *         project: project.id,
- *       }),
+ *       })
+ *       return { issueId, issueKey: await keyOf(issueId) }
+ *     },
  *   })
- *
- * `Source.add` answers nothing, so that record carries the key and no issue id;
- * a writer that knows the new issue's id returns `{ issueId }` and the record
- * links to it.
  */
 import {
   createHandoff,
@@ -35,7 +41,7 @@ import {
   type HandoffOwner,
   type HandoffRecord,
 } from './handoff.ts'
-import { addHandoffRecord } from './store.ts'
+import { addHandoffRecord, markNotPosted } from './store.ts'
 
 export interface HandoffSend {
   /** What is handed off, one line. */
@@ -81,20 +87,23 @@ export async function sendHandoff(
     sourceMessageId: input.sourceMessageId,
     now,
   })
+  // The board first: a refused write stops the handoff before anyone is told,
+  // and the message then names the key of the issue that really exists.
+  const tracked = opts.track ? await opts.track(meta) : undefined
+  const issueId = tracked?.issueId
+  const issueKey = tracked?.issueKey ?? input.issueKey
   const text = handoffChatMessage({
     title: input.title,
     owner: input.owner,
     brief: input.brief,
     approvalRequired: input.approvalRequired,
     nextAction: handoffNextAction(meta),
-    issueKey: input.issueKey,
+    issueKey,
   })
-  if (!(await post(input.room.id, text))) {
+  const landed = await post(input.room.id, text)
+  if (!landed && !issueId) {
     throw new Error(`The handoff did not reach ${input.owner.name}; nothing was assigned.`)
   }
-  const tracked = opts.track ? await opts.track(meta) : undefined
-  const issueId = tracked?.issueId
-  const issueKey = tracked?.issueKey ?? input.issueKey
   const record: HandoffRecord = {
     id: `chat:${input.room.id}:${now}`,
     ...(issueId ? { issueId } : {}),
@@ -106,5 +115,19 @@ export async function sendHandoff(
     updatedAt: now,
   }
   addHandoffRecord(record)
+  if (!landed) {
+    markNotPosted(record, { roomId: input.room.id, text })
+    throw new HandoffNotPosted(record, input.owner.name)
+  }
   return record
+}
+
+/** The board took the issue and the handoff is recorded, but its `@owner` message did not post. */
+export class HandoffNotPosted extends Error {
+  readonly record: HandoffRecord
+  constructor(record: HandoffRecord, owner: string) {
+    super(`Filed ${record.issueKey ?? 'the issue'} for ${owner}, but the message didn't post. Send again to post it.`)
+    this.name = 'HandoffNotPosted'
+    this.record = record
+  }
 }

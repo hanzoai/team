@@ -11,13 +11,13 @@
  * The visit is replaced rather than added to, so Back from hanzo.bot returns to
  * the page before this one instead of bouncing here again.
  */
+import { YStack } from '@hanzo/ui'
 import { EmptyState } from '@hanzo/ui/product'
 import { Bot } from '@hanzogui/lucide-icons-2'
 import { useEffect } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { hanzoBot } from '~/chat/bots.ts'
-import { Middle } from '~/chat/List.tsx'
 import { useSpace } from '~/data/space.tsx'
 
 export function ToHanzoBot() {
@@ -33,13 +33,13 @@ export function ToHanzoBot() {
   }, [known, to])
 
   return (
-    <Middle>
+    <YStack flex={1} minH={0} items="center" justify="center" p={24}>
       <EmptyState
         icon={Bot}
         title="Opening hanzo.bot"
         description="A bot's own thread, computer and schedule are on hanzo.bot. In Hanzo Team, talk to a bot in Chat."
         primary={{ label: 'Open hanzo.bot', onPress: () => window.location.replace(to) }}
       />
-    </Middle>
+    </YStack>
   )
 }
