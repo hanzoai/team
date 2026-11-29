@@ -59,46 +59,54 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
   const isPending = meta.approvalState === 'pending'
   const isApproved = meta.approvalState === 'approved'
 
-  const onApprove = async () => {
+  const [failure, setFailure] = useState<string | null>(null)
+
+  /** One write at a time; a failed write is said on the card and the buttons come back. */
+  const run = async (write: () => Promise<unknown>, after: () => void) => {
     if (busy) return
     setBusy(true)
+    setFailure(null)
     try {
-      await approveHandoffRecord(record.id, { approvedBy: reviewer })
-      setAskingChanges(false)
+      await write()
+      after()
+    } catch (err) {
+      setFailure(err instanceof Error && err.message ? err.message : 'The change was not saved.')
     } finally {
       setBusy(false)
     }
   }
 
-  const onRequestChanges = async () => {
-    if (busy) return
-    setBusy(true)
-    try {
-      await requestHandoffChanges(record.id, {
-        reviewedBy: reviewer,
-        note: changeNote.trim() || 'Please revise and resubmit.',
-      })
-      setChangeNote('')
-      setAskingChanges(false)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const onApprove = () =>
+    run(
+      () => approveHandoffRecord(record.id, { approvedBy: reviewer }),
+      () => setAskingChanges(false),
+    )
 
-  const onSubmitDeliverable = async () => {
+  const onRequestChanges = () =>
+    run(
+      () =>
+        requestHandoffChanges(record.id, {
+          reviewedBy: reviewer,
+          note: changeNote.trim() || 'Please revise and resubmit.',
+        }),
+      () => {
+        setChangeNote('')
+        setAskingChanges(false)
+      },
+    )
+
+  const onSubmitDeliverable = () => {
     const clean = deliverableSummary.trim()
-    if (!clean || busy) return
-    setBusy(true)
-    try {
-      await submitHandoffDeliverable(record.id, {
-        summary: clean,
-        artifact: deliverableArtifact.trim() || undefined,
-        completedBy: meta.owner.name,
-      })
-      setAddingDeliverable(false)
-    } finally {
-      setBusy(false)
-    }
+    if (!clean) return
+    return run(
+      () =>
+        submitHandoffDeliverable(record.id, {
+          summary: clean,
+          artifact: deliverableArtifact.trim() || undefined,
+          completedBy: meta.owner.name,
+        }),
+      () => setAddingDeliverable(false),
+    )
   }
 
   const openOrigin = () => {
@@ -268,6 +276,17 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
       {meta.approvalNote ? (
         <SizableText size={rung.chip} color={paint.mute}>
           {`${meta.approvedBy ?? 'Reviewer'}: ${meta.approvalNote}`}
+        </SizableText>
+      ) : null}
+
+      {failure ? (
+        <SizableText
+          data-testid="approval-error"
+          role="alert"
+          size={rung.chip}
+          style={{ color: paint.alert }}
+        >
+          {`Not saved, nothing changed. ${failure}`}
         </SizableText>
       ) : null}
 

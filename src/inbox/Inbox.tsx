@@ -70,10 +70,8 @@ const Say = ({ children }: { children: ReactNode }) => (
 
 const ApprovalsFeed = ({ filter }: { filter: Filter }) => {
   const handoffs = useHandoffs()
-  const shown =
-    filter === 'unread'
-      ? handoffs.filter((h) => h.meta.approvalState === 'pending')
-      : handoffs
+  const pending = usePendingApprovals()
+  const shown = filter === 'unread' ? pending : handoffs
 
   if (shown.length === 0)
     return (

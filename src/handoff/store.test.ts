@@ -7,6 +7,7 @@ import {
   addHandoffRecord,
   approveHandoffRecord,
   getHandoffs,
+  pendingApprovals,
   requestHandoffChanges,
   resetHandoffStore,
   submitHandoffDeliverable,
@@ -111,4 +112,81 @@ test('chat-originated local handoff supports request changes and sorts pending a
   const updated = getHandoffs().find((h) => h.id === 'chat:2')!
   assert.equal(updated.meta.approvalState, 'changes_requested')
   assert.equal(updated.meta.approvalNote, 'Include KMS audit log link.')
+})
+
+function pendingIssue(): Issue {
+  const meta = createHandoff({
+    owner: { id: 'bot-dev', name: 'Dev', kind: 'bot' },
+    handedOffBy: 'Zach',
+    approvalRequired: true,
+    sourceRoomId: 'room-1',
+    sourceRoomName: '#engineering',
+    now: 1_000,
+  })
+  return {
+    id: 'iss-20',
+    key: 'ENG-20',
+    title: 'Rotate billing webhook',
+    description: formatHandoff('Rotate and verify', meta),
+    status: 'progress',
+    labels: ['Handoff', 'Pending Approval'],
+    people: [{ id: 'bot-dev', name: 'Dev', bot: true }],
+    files: 0,
+    replies: 0,
+  }
+}
+
+test('approve with a rejecting writer keeps the record pending and rejects', async () => {
+  resetHandoffStore('space-reject')
+  syncBoardHandoffs([pendingIssue()], {
+    async update() {
+      throw new Error('transactor: 503')
+    },
+  })
+  const before = structuredClone(getHandoffs())
+  assert.equal(pendingApprovals(getHandoffs()).length, 1)
+
+  await assert.rejects(approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 }), /transactor: 503/)
+
+  assert.deepEqual(getHandoffs(), before)
+  assert.equal(pendingApprovals(getHandoffs()).length, 1)
+})
+
+test('issue-backed approve with no writer registered refuses and stays pending', async () => {
+  resetHandoffStore('space-nowriter')
+  syncBoardHandoffs([pendingIssue()])
+  const before = structuredClone(getHandoffs())
+
+  await assert.rejects(approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 }), /not connected/)
+
+  assert.deepEqual(getHandoffs(), before)
+  assert.equal(pendingApprovals(getHandoffs()).length, 1)
+})
+
+test('approve leaves the pending queue only once the write has landed', async () => {
+  resetHandoffStore('space-ok')
+  const patches: { id: string; patch: IssuePatch }[] = []
+  let land!: () => void
+  syncBoardHandoffs([pendingIssue()], {
+    update(id, patch) {
+      patches.push({ id, patch })
+      return new Promise<void>((resolve) => {
+        land = resolve
+      })
+    },
+  })
+
+  const done = approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 })
+  // In flight: the server has not said yes, so the queue has not moved.
+  assert.equal(pendingApprovals(getHandoffs()).length, 1)
+  land()
+  const rec = await done
+
+  assert.equal(rec?.meta.approvalState, 'approved')
+  assert.equal(pendingApprovals(getHandoffs()).length, 0)
+  assert.equal(patches.length, 1)
+  assert.equal(patches[0]!.id, 'iss-20')
+  assert.equal(patches[0]!.patch.status, 'done')
+  assert.equal(patches[0]!.patch.done, 1)
+  assert.equal(parseHandoff(patches[0]!.patch.description).handoff?.approvalState, 'approved')
 })
