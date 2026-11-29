@@ -45,7 +45,6 @@ test('buildHomeSummary groups active and overdue issues by the name of their own
 
   const summary = buildHomeSummary({ issues, now })
   assert.equal(summary.activeCount, 2)
-  assert.equal(summary.overdueCount, 1)
   assert.equal(summary.owners.length, 2)
   const james = summary.owners.find((o) => o.name === 'James Burns')
   const vi = summary.owners.find((o) => o.name === '@vi')

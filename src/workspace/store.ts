@@ -118,6 +118,8 @@ export interface WorkspaceSnapshot {
   appearanceMode: AppearanceMode
   attention: readonly AttentionItem[]
   inboxUnread: number
+  /** Why `/v1/team/inbox` could not be read, or null once it was: an empty list is not a refusal. */
+  inboxError: string | null
   selectedFloor: 'ALL' | 'F4' | 'F3' | 'F2' | 'F1'
   officeBanner: OfficeToast | null
   spaces: readonly SpaceDeliverable[]
@@ -175,6 +177,7 @@ const createInitialSnapshot = (): WorkspaceSnapshot => {
     appearanceMode: readInitialAppearance(),
     attention: [],
     inboxUnread: 0,
+    inboxError: null,
     selectedFloor: 'ALL',
     officeBanner: null,
     spaces: [],
@@ -383,6 +386,7 @@ export async function hydrateWorkspaceFromBackend(opts: {
     channels,
     attention,
     inboxUnread: inboxData.unread,
+    inboxError: inboxRes.status === 'rejected' ? reasonOf(inboxRes.reason, 'The inbox could not be read.') : null,
     spaces: deliveredSpaces,
     memory,
     meetReady: meetHealth ? meetHealth.ready : state.meetReady,
@@ -442,11 +446,19 @@ export async function refreshInboxFromBackend(): Promise<void> {
   if (!state.activeSpaceUuid) return
   try {
     const data = await listTeamInbox(state.activeSpaceUuid)
-    emit({ ...state, attention: mapInboxToAttention(data.items, state.roster, state.channels), inboxUnread: data.unread })
-  } catch {
-    /* ignore */
+    emit({
+      ...state,
+      attention: mapInboxToAttention(data.items, state.roster, state.channels),
+      inboxUnread: data.unread,
+      inboxError: null,
+    })
+  } catch (err) {
+    emit({ ...state, inboxError: reasonOf(err, 'The inbox could not be read.') })
   }
 }
+
+const reasonOf = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback
 
 export async function refreshDocsFromBackend(): Promise<void> {
   if (!state.activeSpaceUuid) return

@@ -19,7 +19,6 @@ export interface OwnerLoad {
 
 export interface HomeSummary {
   activeCount: number
-  overdueCount: number
   owners: OwnerLoad[]
 }
 
@@ -60,7 +59,6 @@ export function buildHomeSummary({
 
   return {
     activeCount: active.length,
-    overdueCount: owners.reduce((n, o) => n + o.overdue, 0),
     owners,
   }
 }

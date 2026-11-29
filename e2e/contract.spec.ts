@@ -22,18 +22,32 @@ interface ContractHarness {
   livekitWsUrls: string[]
   pageErrors: string[]
   consoleErrors: string[]
+  /** The class of every `findAll` the transactor was asked, in order. */
+  findAlls: string[]
+}
+
+/** Ways the mocked backend can misbehave, for the honest-state tests. */
+interface HarnessFaults {
+  /** The issue read: held until this settles, then refused with `error` if given. */
+  issues?: { hold?: Promise<void>; error?: unknown }
+  /** `/v1/team/inbox` answers 502. */
+  inboxFails?: boolean
+  /** The account `selectWorkspace` names, when it should differ from the IAM subject. */
+  planeAccount?: string
 }
 
 async function setupContractHarness(
   page: Page,
   // Documents the transactor answers `findAll` with, by class (default: none).
   planeDocs: Record<string, unknown[]> = {},
+  faults: HarnessFaults = {},
 ): Promise<ContractHarness> {
   const harness: ContractHarness = {
     requests: [],
     livekitWsUrls: [],
     pageErrors: [],
     consoleErrors: [],
+    findAlls: [],
   }
 
   const nowSec = Math.floor(Date.now() / 1000)
@@ -118,11 +132,22 @@ async function setupContractHarness(
       try {
         const rpc = JSON.parse(text) as { id?: number; method?: string; params?: unknown[] }
         if (typeof rpc.id === 'number') {
-          const result =
-            rpc.method === 'findAll'
-              ? (planeDocs[String(rpc.params?.[0] ?? '')] ?? [])
-              : { version: '1.0', serverVersion: 'e2e' }
-          ws.send(Buffer.from(zapFrame(rpc.id, ZapKind.response, rpc.method ?? '', { id: rpc.id, result })))
+          const id = rpc.id
+          const cls = String(rpc.params?.[0] ?? '')
+          if (rpc.method === 'findAll') harness.findAlls.push(cls)
+          const answer = (reply: Record<string, unknown>) =>
+            ws.send(Buffer.from(zapFrame(id, ZapKind.response, rpc.method ?? '', { id, ...reply })))
+          if (rpc.method === 'findAll' && cls === 'tracker:class:Issue' && faults.issues) {
+            const { hold, error } = faults.issues
+            void (hold ?? Promise.resolve()).then(() =>
+              answer(error !== undefined ? { error } : { result: planeDocs[cls] ?? [] }),
+            )
+            return
+          }
+          answer({
+            result:
+              rpc.method === 'findAll' ? (planeDocs[cls] ?? []) : { version: '1.0', serverVersion: 'e2e' },
+          })
         }
       } catch {
         /* ignore */
@@ -183,10 +208,10 @@ async function setupContractHarness(
       if (rpc === 'selectWorkspace') {
         return json({
           result: {
-            token: makeSyntheticJwt({ account: HUMAN_UUID, workspace: SPACE_UUID }),
+            token: makeSyntheticJwt({ account: faults.planeAccount ?? HUMAN_UUID, workspace: SPACE_UUID }),
             endpoint: 'wss://api.hanzo.ai/v1/team/transactor',
             workspace: SPACE_UUID,
-            account: HUMAN_UUID,
+            account: faults.planeAccount ?? HUMAN_UUID,
           },
         })
       }
@@ -339,6 +364,10 @@ async function setupContractHarness(
 
     if (path === '/v1/integrations') {
       return json({ integrations: [{ provider: 'github', active: true }] })
+    }
+
+    if (path === '/v1/team/inbox' && faults.inboxFails) {
+      return json({ error: 'inbox store unavailable' }, 502)
     }
 
     if (path === '/v1/team/inbox') {
@@ -900,5 +929,58 @@ test('loading /home reads each workspace endpoint once', async ({ page }) => {
   await page.waitForTimeout(1_500)
   for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs', '/v1/agents', '/v1/bot/members', '/v1/meet/health', '/v1/meet/session']) {
     expect(h.requests.filter((r) => r.method === 'GET' && r.path === path).length, path).toBe(1)
+  }
+})
+
+test('/home says the board is loading, then what it could not read — never "0 waiting" or "[object Object]"', async ({ page }) => {
+  let release = () => {}
+  const hold = new Promise<void>((r) => (release = r))
+  const h = await setupContractHarness(page, boardDocs, {
+    issues: { hold, error: { code: 'platform:status:Forbidden', message: 'not a member of this project' } },
+  })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+
+  const decisions = page.getByTestId('home-decisions')
+  await expect(decisions).toContainText('Loading the board', { timeout: 15_000 })
+  await expect(decisions).not.toContainText('No handoffs are waiting')
+  await expect(page.getByTestId('home-owners')).toContainText('Loading the board')
+
+  release()
+  await expect(page.getByTestId('home-decisions-error')).toContainText(
+    "Couldn't read the board",
+  )
+  await expect(page.getByTestId('home-decisions-error')).toContainText('not a member of this project (platform:status:Forbidden)')
+  await expect(page.getByTestId('home-owners-error')).toContainText('not a member of this project')
+  await expect(page.locator('body')).not.toContainText('[object Object]')
+  await expect(decisions).not.toContainText('No handoffs are waiting')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('/home says recent changes could not be loaded when the inbox fails, and leaves Unread blank', async ({ page }) => {
+  const h = await setupContractHarness(page, {}, { inboxFails: true })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('home-recent-error')).toContainText("Couldn't load recent changes", { timeout: 15_000 })
+  await expect(page.getByTestId('home-recent-error')).toContainText('Try again')
+  await expect(page.locator('body')).not.toContainText('All caught up')
+  const unread = page.getByRole('button', { name: /Unread inbox$/ })
+  await expect(unread).not.toContainText('0')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('/home reads the board through one subscription', async ({ page }) => {
+  const h = await setupContractHarness(page, boardDocs)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  await page.waitForTimeout(1_500)
+  // origin/main (5ae3a8b) reads issues 4 times on this load; Home must add no subscription of its own.
+  expect(h.findAlls.filter((c) => c === 'tracker:class:Issue').length).toBeLessThanOrEqual(4)
+})
+
+test('/home reads everything again as the transactor account when it differs from the first label', async ({ page }) => {
+  const h = await setupContractHarness(page, {}, { planeAccount: DEV_UUID })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs']) {
+    await expect.poll(() => h.requests.filter((r) => r.method === 'GET' && r.path === path).length, { message: path }).toBe(2)
   }
 })

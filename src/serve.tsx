@@ -20,7 +20,14 @@ import { useSpace, type Standing } from '~/data/space.tsx'
 import { issues, keys, people, projects, statuses } from '~/data/tracker.ts'
 import { buildNote } from '~/inbox/build.ts'
 import { serve, useUnseen } from '~/inbox/feed.ts'
-import { setHandoffSpace, syncBoardHandoffs, usePendingApprovals } from '~/handoff/store.ts'
+import {
+  publishBoardIssues,
+  setBoardStatus,
+  useBoardView,
+  setHandoffSpace,
+  syncBoardHandoffs,
+  usePendingApprovals,
+} from '~/handoff/store.ts'
 import { setNotices, setTodo } from '~/shell'
 import type { Standby } from '~/tracker/board/standby.ts'
 import type { Person, Source as Board } from '~/tracker/board/model.ts'
@@ -145,13 +152,18 @@ export const Serve = () => {
 const HandoffsBridge = () => {
   const { guest } = useSession()
   const source = handoffSource(useBoard(), guest)
+  const { attempt } = useBoardView()
   useEffect(() => {
+    setBoardStatus({ phase: 'loading' })
     if (!source) return
     return source.watch(
-      (next) => syncBoardHandoffs(next, source),
-      () => {},
+      (next) => {
+        syncBoardHandoffs(next, source)
+        publishBoardIssues(next)
+      },
+      (err) => setBoardStatus({ phase: 'error', message: err.message || 'The board could not be read.' }),
     )
-  }, [source])
+  }, [source, attempt])
   return null
 }
 

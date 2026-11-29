@@ -272,3 +272,50 @@ export function useRoomHandoffs(roomId: string | null | undefined): HandoffRecor
   if (!roomId) return []
   return all.filter((h) => h.meta.sourceRoomId === roomId)
 }
+
+/**
+ * Whether the board behind the handoffs has been read: still reading, read, or
+ * refused (with the reason). A queue of zero means "nothing waiting" only once
+ * it is `ready`; before that, zero is "not known yet".
+ */
+export type BoardStatus = { phase: 'loading' } | { phase: 'ready' } | { phase: 'error'; message: string }
+
+/** The board as the one board subscription last read it: its status and its issues. */
+export type BoardView = { status: BoardStatus; issues: readonly Issue[]; attempt: number }
+
+let boardView: BoardView = { status: { phase: 'loading' }, issues: [], attempt: 0 }
+const boardListeners = new Set<Listener>()
+
+const publishBoard = (next: BoardView): void => {
+  boardView = next
+  for (const fn of boardListeners) fn()
+}
+
+/** Set by the one board subscription (Serve's HandoffsBridge) while it reads or when it is refused. */
+export function setBoardStatus(status: BoardStatus): void {
+  publishBoard({ ...boardView, status, issues: status.phase === 'ready' ? boardView.issues : [] })
+}
+
+/** The issues that subscription read, published as `ready` so nothing opens a second one to show them. */
+export function publishBoardIssues(issues: readonly Issue[]): void {
+  publishBoard({ ...boardView, status: { phase: 'ready' }, issues })
+}
+
+/** Ask the subscription to read the board again (after a refusal). */
+export function retryBoard(): void {
+  publishBoard({ status: { phase: 'loading' }, issues: [], attempt: boardView.attempt + 1 })
+}
+
+export function getBoardView(): BoardView {
+  return boardView
+}
+
+function subscribeBoard(fn: Listener): () => void {
+  boardListeners.add(fn)
+  return () => boardListeners.delete(fn)
+}
+
+/** React hook: the board's status and issues, from the one subscription. */
+export function useBoardView(): BoardView {
+  return useSyncExternalStore(subscribeBoard, getBoardView, getBoardView)
+}

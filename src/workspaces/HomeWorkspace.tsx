@@ -8,20 +8,19 @@
 import { Popover } from '@hanzo/gui'
 import { ScrollArea, SizableText, Textarea, XStack, YStack } from '@hanzo/ui'
 import { ArrowUp, AtSign, Bot, ChevronRight, Plus, User } from '@hanzogui/lucide-icons-2'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { usePendingApprovals } from '~/handoff/store.ts'
+import { retryBoard, useBoardView, usePendingApprovals } from '~/handoff/store.ts'
 import { buildHomeSummary } from '~/home/summary.ts'
 import { ApprovalCard } from '~/inbox/ApprovalCard.tsx'
-import { useBoard } from '~/serve.tsx'
 import { press } from '~/shell/press.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
-import type { Issue } from '~/tracker/board/model.ts'
 import { formatDueDate } from '~/tracker/source.ts'
 import {
   markAttentionRead,
+  refreshInboxFromBackend,
   sendWorkspaceMessage,
   setComposerModel,
   useWorkspace,
@@ -39,7 +38,7 @@ function greetingByHour(): string {
 
 export function HomeWorkspace() {
   const navigate = useNavigate()
-  const { attention, inboxUnread, composerModel, roster, channels, currentUser, hydrating } = useWorkspace()
+  const { attention, inboxUnread, inboxError, composerModel, roster, channels, currentUser, hydrating } = useWorkspace()
   const { settings, chat } = useTeamSettings()
   const effortLabel =
     settings.effortDisplay === 'bars'
@@ -118,7 +117,7 @@ export function HomeWorkspace() {
           </YStack>
 
           {/* 3 Real Metric Tiles */}
-          <XStack gap={12} flexWrap="wrap">
+          <XStack gap={8} $md={{ gap: 12 }}>
             <MetricTile
               count={String(publicChannelCount)}
               label="Channels"
@@ -130,7 +129,7 @@ export function HomeWorkspace() {
               onPress={() => navigate('/office')}
             />
             <MetricTile
-              count={String(inboxUnread)}
+              count={inboxError || hydrating ? '' : String(inboxUnread)}
               label="Unread inbox"
               onPress={() => navigate('/inbox')}
             />
@@ -146,12 +145,10 @@ export function HomeWorkspace() {
               Recent changes
             </SizableText>
 
-            {attention.length === 0 ? (
-              <YStack p={18} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
-                <SizableText fontSize={13} style={{ color: paint.dim }}>
-                  {hydrating ? 'Loading inbox notifications…' : 'All caught up — no unread mentions or notifications.'}
-                </SizableText>
-              </YStack>
+            {inboxError ? (
+              <Refused testId="home-recent-error" what="Couldn't load recent changes" why={inboxError} onRetry={() => void refreshInboxFromBackend()} />
+            ) : attention.length === 0 ? (
+              <Quiet>{hydrating ? 'Loading inbox notifications…' : 'All caught up — no unread mentions or notifications.'}</Quiet>
             ) : (
               <YStack>
                 {attention.slice(0, 6).map((item, idx) => (
@@ -390,20 +387,21 @@ function MetricTile({
     <YStack
       {...press(onPress, `${count} ${label}`)}
       flex={1}
-      minW={156}
-      px={20}
-      py={16}
-      gap={6}
+      minW={0}
+      px={12}
+      py={10}
+      gap={2}
+      $md={{ minW: 156, px: 20, py: 16, gap: 6 }}
       rounded={14}
       borderWidth={1}
       style={{ backgroundColor: paint.card, borderColor: paint.border }}
       hoverStyle={{ background: paint.elevated }}
       focusVisibleStyle={ring}
     >
-      <SizableText fontSize={23} fontWeight="600" style={{ color: paint.ink }}>
-        {count}
+      <SizableText fontSize={18} lineHeight={24} $md={{ fontSize: 23, lineHeight: 30 }} fontWeight="600" style={{ color: paint.ink }}>
+        {count || '\u00a0'}
       </SizableText>
-      <SizableText fontSize={12} style={{ color: paint.dim }}>
+      <SizableText fontSize={11.5} numberOfLines={1} $md={{ fontSize: 12 }} style={{ color: paint.dim }}>
         {label}
       </SizableText>
     </YStack>
@@ -437,78 +435,81 @@ function Quiet({ children }: { children: string }) {
   )
 }
 
-/** Pending decisions: the one handoff store, approved or sent back right here. */
+/** A read that was refused: what could not be shown, why, and a way to try again. */
+function Refused({ what, why, onRetry, testId }: { what: string; why: string; onRetry: () => void; testId: string }) {
+  return (
+    <YStack
+      p={18}
+      gap={8}
+      rounded={14}
+      borderWidth={1}
+      items="flex-start"
+      role="alert"
+      data-testid={testId}
+      style={{ backgroundColor: paint.card, borderColor: paint.border }}
+    >
+      <XStack items="center" gap={6} flexWrap="wrap">
+        <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink }}>
+          {what}
+        </SizableText>
+        <SizableText fontSize={13} style={{ color: paint.dim }}>
+          ·
+        </SizableText>
+        <XStack {...press(onRetry, 'Try again')} rounded={6} focusVisibleStyle={ring}>
+          <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink, textDecorationLine: 'underline' }}>
+            Try again
+          </SizableText>
+        </XStack>
+      </XStack>
+      <SizableText fontSize={12} style={{ color: paint.dim }}>
+        {why}
+      </SizableText>
+    </YStack>
+  )
+}
+
+/**
+ * Pending decisions: the one handoff store, approved or sent back right here.
+ * Board-derived handoffs are only known once the board is read, so "none
+ * waiting" (and the count) is said only then.
+ */
 function Decisions() {
   const approvals = usePendingApprovals()
+  const { status } = useBoardView()
+  const known = status.phase === 'ready'
   return (
     <YStack gap={8} data-testid="home-decisions">
-      <Heading title="Waiting on a decision" count={approvals.length} />
-      {approvals.length === 0 ? (
-        <Quiet>No handoffs are waiting on an approval.</Quiet>
-      ) : (
+      <Heading title="Waiting on a decision" count={known ? approvals.length : undefined} />
+      {approvals.length > 0 ? (
         <YStack rounded={14} borderWidth={1} overflow="hidden" style={{ backgroundColor: paint.card, borderColor: paint.border }}>
           {approvals.map((rec) => (
             <ApprovalCard key={rec.id} record={rec} />
           ))}
         </YStack>
-      )}
+      ) : null}
+      {status.phase === 'error' ? (
+        <Refused testId="home-decisions-error" what="Couldn't read the board" why={status.message} onRetry={retryBoard} />
+      ) : status.phase === 'loading' ? (
+        approvals.length === 0 ? <Quiet>Loading the board…</Quiet> : null
+      ) : approvals.length === 0 ? (
+        <Quiet>No handoffs are waiting on an approval.</Quiet>
+      ) : null}
     </YStack>
   )
 }
 
-/** Open work grouped by who holds it, by name; each issue opens on the board. */
+/** Open work grouped by who holds it, by name; each issue opens on the board. Read from the one board subscription. */
 function Owners() {
   const navigate = useNavigate()
-  const source = useBoard()
-  const [issues, setIssues] = useState<Issue[] | null>(null)
-  const [error, setError] = useState<Error | null>(null)
-  const [retry, setRetry] = useState(0)
-
-  useEffect(() => {
-    if (!source) return
-    setError(null)
-    return source.watch(
-      (next) => {
-        setIssues(next)
-        setError(null)
-      },
-      setError,
-    )
-  }, [source, retry])
-
-  const summary = useMemo(() => buildHomeSummary({ issues: issues ?? [] }), [issues])
+  const { status, issues } = useBoardView()
+  const summary = useMemo(() => buildHomeSummary({ issues }), [issues])
 
   return (
     <YStack gap={8} data-testid="home-owners">
-      <Heading title="Open work by owner" count={issues ? summary.activeCount : undefined} />
-      {error ? (
-        <YStack
-          p={18}
-          gap={8}
-          rounded={14}
-          borderWidth={1}
-          items="flex-start"
-          role="alert"
-          style={{ backgroundColor: paint.card, borderColor: paint.border }}
-        >
-          <SizableText fontSize={13} style={{ color: paint.ink }}>
-            {error.message}
-          </SizableText>
-          <XStack
-            {...press(() => setRetry((n) => n + 1), 'Try again')}
-            px={10}
-            py={5}
-            rounded={6}
-            borderWidth={1}
-            style={{ borderColor: paint.border }}
-            focusVisibleStyle={ring}
-          >
-            <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
-              Try again
-            </SizableText>
-          </XStack>
-        </YStack>
-      ) : issues === null ? (
+      <Heading title="Open work by owner" count={status.phase === 'ready' ? summary.activeCount : undefined} />
+      {status.phase === 'error' ? (
+        <Refused testId="home-owners-error" what="Couldn't read the board" why={status.message} onRetry={retryBoard} />
+      ) : status.phase === 'loading' ? (
         <Quiet>Loading the board…</Quiet>
       ) : summary.owners.length === 0 ? (
         <Quiet>No open issues.</Quiet>
