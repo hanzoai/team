@@ -160,3 +160,50 @@ test('a concurrent edit by someone else is not reported as this write failing', 
     return true
   })
 })
+
+test('an assignee the space cannot name is "Unknown member", never dropped and never the raw id', async () => {
+  const { crew, UNKNOWN_MEMBER } = await import('./board.ts')
+  const crowd = [{ _id: 'person-ada', _class: Class.person, space: 'contact', modifiedOn: 1, name: 'Lovelace,Ada' }]
+  const held = crew({ assignee: 'person-gone', collaborators: ['person-ada', 'person-x'] }, crowd)
+  assert.deepEqual(held.map((p) => p.name), [UNKNOWN_MEMBER, 'Ada Lovelace'])
+  assert.equal(held[0]!.id, 'person-gone', 'the real id, so a write-back writes what was there')
+  assert.deepEqual(crew({ assignee: null }, crowd), [])
+})
+
+/** The issue as the board draws it, after one read. */
+const drawnIssue = async (s: ReturnType<typeof space>, id: string): Promise<Issue> => {
+  const drawn: Issue[][] = []
+  board(s.plane).watch((next) => drawn.push(next), () => {})
+  for (let i = 0; i < 50 && drawn.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+  return drawn[0]!.find((c) => c.id === id)!
+}
+
+test('a deliverable on an issue whose assignee is unresolvable writes the same assignee back', async () => {
+  const { createHandoff, submitDeliverable, issueHandoffPatch } = await import('./handoff/handoff.ts')
+  const s = space()
+  Object.assign(s.rows.find((r) => r._id === 'iss-20')!, { assignee: 'person-gone', collaborators: ['person-gone'] })
+  const card = await drawnIssue(s, 'iss-20')
+  const owner = card.people[0]!
+  assert.equal(owner.name, 'Unknown member')
+  const meta = submitDeliverable(
+    createHandoff({ owner: { id: owner.id, name: owner.name, kind: 'person' }, handedOffBy: 'Ada', approvalRequired: true }),
+    { summary: 'Done' },
+  )
+  await board(s.plane).update!('iss-20', issueHandoffPatch(card, meta, 'body'))
+  const row = s.rows.find((r) => r._id === 'iss-20')!
+  assert.equal(row.assignee, 'person-gone')
+  assert.deepEqual(row.collaborators, ['person-gone'])
+})
+
+test('a handoff with no owner id writes no assignee at all — never a placeholder', async () => {
+  const { createHandoff, issueHandoffPatch } = await import('./handoff/handoff.ts')
+  const s = space()
+  const card = await drawnIssue(s, 'iss-20')
+  const meta = createHandoff({ owner: { id: '', name: 'Nobody', kind: 'person' }, handedOffBy: 'Ada', approvalRequired: true })
+  const patch = issueHandoffPatch(card, meta, 'body')
+  assert.equal('assigneeId' in patch, false)
+  await board(s.plane).update!('iss-20', patch)
+  const row = s.rows.find((r) => r._id === 'iss-20')!
+  assert.equal(row.assignee, undefined)
+  assert.ok(!JSON.stringify(s.applies).includes('"owner"'))
+})

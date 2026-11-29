@@ -22,14 +22,37 @@ interface ContractHarness {
   livekitWsUrls: string[]
   pageErrors: string[]
   consoleErrors: string[]
+  /** The class of every `findAll` the transactor was asked, in order. */
+  findAlls: string[]
+  /** Every write (`tx`) the transactor was sent. */
+  txs: unknown[]
 }
 
-async function setupContractHarness(page: Page): Promise<ContractHarness> {
+/** Ways the mocked backend can misbehave, for the honest-state tests. */
+interface HarnessFaults {
+  /** The issue read: held until this settles, then refused with `error` if given. */
+  issues?: { hold?: Promise<void>; error?: unknown }
+  /** `/v1/team/inbox` answers 502. */
+  inboxFails?: boolean
+  /** The account `selectWorkspace` names, when it should differ from the IAM subject. */
+  planeAccount?: string
+  /** `getUserWorkspaces` answers no spaces at all. */
+  noSpaces?: boolean
+}
+
+async function setupContractHarness(
+  page: Page,
+  // Documents the transactor answers `findAll` with, by class (default: none).
+  planeDocs: Record<string, unknown[]> = {},
+  faults: HarnessFaults = {},
+): Promise<ContractHarness> {
   const harness: ContractHarness = {
     requests: [],
     livekitWsUrls: [],
     pageErrors: [],
     consoleErrors: [],
+    findAlls: [],
+    txs: [],
   }
 
   const nowSec = Math.floor(Date.now() / 1000)
@@ -112,10 +135,25 @@ async function setupContractHarness(page: Page): Promise<ContractHarness> {
         return
       }
       try {
-        const rpc = JSON.parse(text) as { id?: number; method?: string }
+        const rpc = JSON.parse(text) as { id?: number; method?: string; params?: unknown[] }
         if (typeof rpc.id === 'number') {
-          const result = rpc.method === 'findAll' ? [] : { version: '1.0', serverVersion: 'e2e' }
-          ws.send(Buffer.from(zapFrame(rpc.id, ZapKind.response, rpc.method ?? '', { id: rpc.id, result })))
+          const id = rpc.id
+          const cls = String(rpc.params?.[0] ?? '')
+          if (rpc.method === 'findAll') harness.findAlls.push(cls)
+          if (rpc.method === 'tx') harness.txs.push(rpc.params?.[0])
+          const answer = (reply: Record<string, unknown>) =>
+            ws.send(Buffer.from(zapFrame(id, ZapKind.response, rpc.method ?? '', { id, ...reply })))
+          if (rpc.method === 'findAll' && cls === 'tracker:class:Issue' && faults.issues) {
+            const { hold, error } = faults.issues
+            void (hold ?? Promise.resolve()).then(() =>
+              answer(error !== undefined ? { error } : { result: planeDocs[cls] ?? [] }),
+            )
+            return
+          }
+          answer({
+            result:
+              rpc.method === 'findAll' ? (planeDocs[cls] ?? []) : { version: '1.0', serverVersion: 'e2e' },
+          })
         }
       } catch {
         /* ignore */
@@ -168,6 +206,7 @@ async function setupContractHarness(page: Page): Promise<ContractHarness> {
 
     if (path === '/v1/team/account' && method === 'POST') {
       const rpc = (body as { method?: string })?.method
+      if (rpc === 'getUserWorkspaces' && faults.noSpaces) return json({ result: [] })
       if (rpc === 'getUserWorkspaces') {
         return json({
           result: [{ uuid: SPACE_UUID, name: 'Hanzo', url: 'hanzo', org: 'hanzo', role: 'OWNER' }],
@@ -176,10 +215,10 @@ async function setupContractHarness(page: Page): Promise<ContractHarness> {
       if (rpc === 'selectWorkspace') {
         return json({
           result: {
-            token: makeSyntheticJwt({ account: HUMAN_UUID, workspace: SPACE_UUID }),
+            token: makeSyntheticJwt({ account: faults.planeAccount ?? HUMAN_UUID, workspace: SPACE_UUID }),
             endpoint: 'wss://api.hanzo.ai/v1/team/transactor',
             workspace: SPACE_UUID,
-            account: HUMAN_UUID,
+            account: faults.planeAccount ?? HUMAN_UUID,
           },
         })
       }
@@ -332,6 +371,10 @@ async function setupContractHarness(page: Page): Promise<ContractHarness> {
 
     if (path === '/v1/integrations') {
       return json({ integrations: [{ provider: 'github', active: true }] })
+    }
+
+    if (path === '/v1/team/inbox' && faults.inboxFails) {
+      return json({ error: 'inbox store unavailable' }, 502)
     }
 
     if (path === '/v1/team/inbox') {
@@ -669,7 +712,7 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   // wait for it rather than sample once: a sample taken before it opens leaves
   // it standing over the composer for the rest of the test.
   const cookieClose = page.getByRole('button', { name: 'Close and use essential cookies only' })
-  await cookieClose.click({ timeout: 5_000 }).catch(() => undefined)
+  await cookieClose.click({ timeout: 10_000 })
   await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
   await expect(page.getByTestId('hanzo-settings-modal')).toBeVisible()
   await page.getByTestId('settings-nav-appearance').click()
@@ -832,4 +875,162 @@ test('people directory: work goes to the exact 1:1 DM with its owner, and never 
   expect(postsTo(`dm-${DEV_UUID}`)).toBe(1)
   expect(postsTo(GROUP_DM)).toBe(0)
   expect(h.pageErrors).toEqual([])
+})
+
+// A board the transactor serves: one project, its statuses, two people stored
+// the platform's way (`Last,First`), and three open issues — one of them a
+// handoff waiting on an approval.
+const PROJECT_ID = 'proj-launch'
+const ADA_PERSON = 'person-ada'
+const GRACE_PERSON = 'person-grace'
+const handoff = {
+  owner: { id: GRACE_PERSON, name: 'Grace Hopper', kind: 'person' },
+  handedOffBy: 'Ada Lovelace',
+  handedOffAt: Date.now() - 600_000,
+  approvalRequired: true,
+  approvalState: 'pending',
+  deliverable: { summary: 'Release notes drafted', completedAt: Date.now() - 300_000, verified: false, version: 1 },
+}
+const boardDocs: Record<string, unknown[]> = {
+  'tracker:class:Project': [
+    { _id: PROJECT_ID, _class: 'tracker:class:Project', space: PROJECT_ID, modifiedOn: 1, name: 'Launch', identifier: 'LCH', sequence: 3 },
+  ],
+  'tracker:class:IssueStatus': [
+    { _id: 'st-todo', _class: 'tracker:class:IssueStatus', space: PROJECT_ID, modifiedOn: 1, name: 'Todo', category: 'tracker:issueStatusCategory:Unstarted' },
+    { _id: 'st-doing', _class: 'tracker:class:IssueStatus', space: PROJECT_ID, modifiedOn: 1, name: 'In Progress', category: 'tracker:issueStatusCategory:Started' },
+  ],
+  'contact:class:Person': [
+    { _id: ADA_PERSON, _class: 'contact:class:Person', space: 'contact', modifiedOn: 1, name: 'Lovelace,Ada', personUuid: HUMAN_UUID },
+    { _id: GRACE_PERSON, _class: 'contact:class:Person', space: 'contact', modifiedOn: 1, name: 'Hopper,Grace' },
+  ],
+  'tracker:class:Issue': [
+    { _id: 'iss-1', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Ship the release notes', status: 'st-doing', priority: 2, number: 1, assignee: GRACE_PERSON, description: `Draft and publish.\n\n<!-- hanzo:handoff:v1 ${JSON.stringify(handoff)} -->` },
+    { _id: 'iss-2', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Fix the login redirect', status: 'st-todo', priority: 3, number: 2, assignee: ADA_PERSON },
+    { _id: 'iss-3', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Review the pricing page', status: 'st-todo', priority: 3, number: 3, assignee: ADA_PERSON },
+  ],
+}
+
+test('live /home shows the decisions waiting, open work by owner name, and recent changes that open their record', async ({ page }) => {
+  const h = await setupContractHarness(page, boardDocs)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+
+  const decisions = page.getByTestId('home-decisions')
+  await expect(decisions).toContainText('Ship the release notes', { timeout: 15_000 })
+
+  const owners = page.getByTestId('home-owners')
+  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('Ada Lovelace')
+  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('2 open')
+  await expect(owners.getByTestId(`home-owner-${GRACE_PERSON}`)).toContainText('Grace Hopper')
+  await expect(owners).not.toContainText('Lovelace,Ada')
+
+  await page.getByTestId('home-attention-inbox-1').click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${GENERAL_CH_ID}`))
+  await expect(page.getByText('Production build is green')).toBeVisible()
+  expect(h.pageErrors).toEqual([])
+})
+
+test('loading /home reads each workspace endpoint once', async ({ page }) => {
+  const h = await setupContractHarness(page)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  // Let a late second hydration (the old account-keyed one) have its chance to fire.
+  await page.waitForTimeout(1_500)
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs', '/v1/agents', '/v1/bot/members', '/v1/meet/health', '/v1/meet/session']) {
+    expect(h.requests.filter((r) => r.method === 'GET' && r.path === path).length, path).toBe(1)
+  }
+})
+
+test('/home says the board is loading, then what it could not read — never "0 waiting" or "[object Object]"', async ({ page }) => {
+  let release = () => {}
+  const hold = new Promise<void>((r) => (release = r))
+  const h = await setupContractHarness(page, boardDocs, {
+    issues: { hold, error: { code: 'platform:status:Forbidden', message: 'not a member of this project' } },
+  })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+
+  const decisions = page.getByTestId('home-decisions')
+  await expect(decisions).toContainText('Loading the board', { timeout: 15_000 })
+  await expect(decisions).not.toContainText('No handoffs are waiting')
+  await expect(page.getByTestId('home-owners')).toContainText('Loading the board')
+
+  release()
+  await expect(page.getByTestId('home-decisions-error')).toContainText(
+    "Couldn't read the board",
+  )
+  await expect(page.getByTestId('home-decisions-error')).toContainText('not a member of this project (platform:status:Forbidden)')
+  await expect(page.getByTestId('home-owners-error')).toContainText('not a member of this project')
+  await expect(page.locator('body')).not.toContainText('[object Object]')
+  await expect(decisions).not.toContainText('No handoffs are waiting')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('/home says recent changes could not be loaded when the inbox fails, and leaves Unread blank', async ({ page }) => {
+  const h = await setupContractHarness(page, {}, { inboxFails: true })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('home-recent-error')).toContainText("Couldn't load recent changes", { timeout: 15_000 })
+  await expect(page.getByTestId('home-recent-error')).toContainText('Try again')
+  await expect(page.locator('body')).not.toContainText('All caught up')
+  const unread = page.getByRole('button', { name: /Unread inbox$/ })
+  await expect(unread).not.toContainText('0')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('/home reads the board through one subscription', async ({ page }) => {
+  const h = await setupContractHarness(page, boardDocs)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  await page.waitForTimeout(1_500)
+  // origin/main (5ae3a8b) reads issues 4 times on this load; Home must add no subscription of its own.
+  expect(h.findAlls.filter((c) => c === 'tracker:class:Issue').length).toBeLessThanOrEqual(4)
+})
+
+test('/home reads everything again as the transactor account when it differs from the first label', async ({ page }) => {
+  const h = await setupContractHarness(page, {}, { planeAccount: DEV_UUID })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs']) {
+    await expect.poll(() => h.requests.filter((r) => r.method === 'GET' && r.path === path).length, { message: path }).toBe(2)
+  }
+})
+
+test('/home with no space at all says there is nothing waiting, not "Loading the board" forever', async ({ page }) => {
+  const h = await setupContractHarness(page, {}, { noSpaces: true })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('home-decisions')).toContainText('No handoffs are waiting', { timeout: 15_000 })
+  await expect(page.getByTestId('home-owners')).toContainText('No open issues')
+  await expect(page.locator('body')).not.toContainText('Loading the board')
+  expect(h.pageErrors).toEqual([])
+})
+
+test('the drawer refuses a result with no owner, and the refusal stays with that issue until someone is assigned', async ({ page }) => {
+  const docs = {
+    ...boardDocs,
+    'tracker:class:Issue': [
+      ...boardDocs['tracker:class:Issue']!,
+      { _id: 'iss-4', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Nobody holds this', status: 'st-todo', priority: 3, number: 4 },
+    ],
+  }
+  const h = await setupContractHarness(page, docs)
+  const submit = async () => {
+    await page.getByPlaceholder(/Deliverable summary/).fill('Report ready')
+    await page.getByTestId('drawer-submit-deliverable').click()
+  }
+
+  await page.goto('/issues?issue=iss-4', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('issue-handoff-panel')).toBeVisible({ timeout: 15_000 })
+  await submit()
+  await expect(page.getByTestId('drawer-no-owner')).toBeVisible()
+  expect(h.txs).toEqual([])
+
+  // Another issue, opened in the same page (the drawer is not remounted).
+  await page.evaluate(() => { history.pushState(null, '', '/issues?issue=iss-2'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('textbox').first()).toHaveValue('Fix the login redirect')
+  await expect(page.getByTestId('drawer-no-owner')).toHaveCount(0)
+
+  await page.evaluate(() => { history.pushState(null, '', '/issues?issue=iss-4'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('textbox').first()).toHaveValue('Nobody holds this')
+  await submit()
+  await expect(page.getByTestId('drawer-no-owner')).toBeVisible()
+  await page.getByRole('button', { name: /assigned Ada$/ }).click()
+  await expect(page.getByTestId('drawer-no-owner')).toHaveCount(0)
 })

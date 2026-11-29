@@ -71,18 +71,32 @@ export const face = (who: Human): Person => ({
  * Order is the whole point — the assignee is the one face that must survive
  * being the only one shown.
  */
-const crew = (issue: Doc, crowd: readonly Human[]): Person[] => {
+export const crew = (issue: Pick<Doc, 'assignee' | 'collaborators'>, crowd: readonly Human[]): Person[] => {
   const ids = [issue.assignee, ...(issue.collaborators ?? [])].filter((id): id is string => !!id)
   const seen = new Set<string>()
   const out: Person[] = []
   for (const id of ids) {
     const who = findPerson(crowd, id)
-    if (!who || seen.has(who._id)) continue
+    if (!who) {
+      // Somebody holds it whom this space cannot name (left, or not readable).
+      // Say so rather than drop them: dropped, the card reads "Unassigned".
+      // The id stays the REAL one, so anything that writes this person back
+      // (a handoff's owner) writes what was there; only the name is ours.
+      // Only the assignee: an unnamed collaborator adds nothing a reader can use.
+      if (id === issue.assignee && !seen.has(id)) {
+        seen.add(id)
+        out.push({ id, name: UNKNOWN_MEMBER })
+      }
+      continue
+    }
+    if (seen.has(who._id)) continue
     seen.add(who._id)
     out.push(face(who))
   }
   return out
 }
+
+export const UNKNOWN_MEMBER = 'Unknown member'
 
 /** What the board reads, gathered once per revision rather than once per card. */
 type World = {

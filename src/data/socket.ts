@@ -17,6 +17,7 @@
  */
 import { body, decode, encode, frame, Kind } from './zap.ts'
 import { enter, type Entry } from './account.ts'
+import { planeError } from './refusal.ts'
 import { rows } from './rows.ts'
 
 /** What the plane is doing, so a screen can say so rather than look empty. */
@@ -211,7 +212,7 @@ export class Socket implements Plane {
     const waiting = this.waiting.get(message.id)
     if (!waiting) return
     this.waiting.delete(message.id)
-    if (message.error) waiting.reject(new Error(String(message.error)))
+    if (message.error) waiting.reject(planeError(message.error))
     else waiting.resolve(message.result)
   }
 

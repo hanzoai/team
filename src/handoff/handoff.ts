@@ -331,7 +331,8 @@ export function issueHandoffPatch(
 
   return {
     description: formatHandoff(body, meta),
-    assigneeId: meta.owner.id,
+    // An owner with no id is nobody on the platform: write no assignee rather than invent one.
+    ...(meta.owner.id ? { assigneeId: meta.owner.id } : {}),
     status,
     done,
     labels: handoffLabels(issue.labels, meta.approvalState, Boolean(meta.deliverable)),
