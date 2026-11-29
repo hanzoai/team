@@ -4,6 +4,7 @@
  * Hydrated from real `/v1/team/{channels,dms,members,inbox}`, `/v1/agents`,
  * `/v1/bot/members`, and `/v1/meet/*` + LiveKit (`livekit-client`).
  */
+import { hasAccount } from '~/workspace/mappers.ts'
 import { Popover, Separator } from '@hanzo/gui'
 import { Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import {
@@ -139,9 +140,10 @@ export function UnifiedSidebar({
   const openMemberDm = async (member: RosterMember) => {
     try {
       const dmId = await openDmWithMember(member.id)
-      navigate(dmId ? `/chat/${dmId}` : `/chat/with-${member.id}`)
+      if (dmId) navigate(`/chat/${dmId}`)
+      else if (hasAccount(member)) navigate(`/chat/with-${member.id}`)
     } catch {
-      navigate(`/chat/with-${member.id}`)
+      if (hasAccount(member)) navigate(`/chat/with-${member.id}`)
     }
   }
 

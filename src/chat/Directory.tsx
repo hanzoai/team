@@ -10,8 +10,8 @@
  * choice and `sendHandoff` (handoff/send.ts) for the rest — the `@owner`
  * message in the direct conversation with them (`POST /v1/team/dms`, the exact
  * {me, them} DM) so a bot is woken and a person is told, and the record in the
- * Approval Inbox. Work you take yourself is recorded and posted nowhere. What
- * the sender sees afterwards is where it went: the owner and the next action.
+ * Approval Inbox. Work is handed to others: your own row has no Assign and
+ * you are not offered as an owner. What the sender sees afterwards is where it went: the owner and the next action.
  * A row with no member account (an agent only `/v1/agents` knows) can be seen
  * but not addressed.
  */
@@ -49,8 +49,8 @@ const asPerson = (m: RosterMember): Person => ({
 interface Sent {
   title: string
   meta: HandoffMeta
-  /** The conversation it was posted in; absent for work you took yourself. */
-  roomId?: string
+  /** The conversation it was posted in. */
+  roomId: string
 }
 
 const FILTERS: ReadonlyArray<{ id: Filter; label: string }> = [
@@ -83,19 +83,11 @@ export function Directory() {
     }
   }
 
-  /**
-   * Work handed to somebody else is posted in the direct conversation with
-   * them; work you take yourself is recorded and posted nowhere — there is
-   * nobody to tell, and no conversation of yours is anybody else's to wake.
-   */
+  /** Work is posted in the direct conversation with its owner, the exact {me, them} DM. */
   const handOff = async (payload: HandoffSubmit) => {
-    const self = bareAccount(payload.owner.id) === me
-    let room: { id: string; name: string } | undefined
-    if (!self) {
-      const id = await openDmWithMember(payload.owner.id)
-      if (!id) throw new Error(`No conversation with ${payload.owner.name} could be opened.`)
-      room = { id, name: payload.owner.name }
-    }
+    const id = await openDmWithMember(payload.owner.id)
+    if (!id) throw new Error(`No conversation with ${payload.owner.name} could be opened.`)
+    const room = { id, name: payload.owner.name }
     const record = await sendHandoff(
       {
         title: payload.title,
@@ -108,7 +100,7 @@ export function Directory() {
       },
       async (roomId, text) => Boolean(await sendWorkspaceMessage(roomId, text)),
     )
-    setSent({ title: record.title, meta: record.meta, roomId: room?.id })
+    setSent({ title: record.title, meta: record.meta, roomId: room.id })
   }
 
   return (
@@ -172,8 +164,7 @@ export function Directory() {
       {sent ? (
         <Handed
           sent={sent}
-          you={bareAccount(sent.meta.owner.id) === me}
-          onOpen={sent.roomId ? () => navigate(`/chat/${sent.roomId}`) : undefined}
+          onOpen={() => navigate(`/chat/${sent.roomId}`)}
           onDismiss={() => setSent(null)}
         />
       ) : null}
@@ -213,7 +204,7 @@ export function Directory() {
                       member={m}
                       you={bareAccount(m.id) === me}
                       onMessage={hasAccount(m) ? () => void message(m.id) : undefined}
-                      onAssign={hasAccount(m) ? () => setAssigning(m) : undefined}
+                      onAssign={hasAccount(m) && bareAccount(m.id) !== me ? () => setAssigning(m) : undefined}
                     />
                   ))
                 )}
@@ -231,6 +222,7 @@ export function Directory() {
           defaultApprovalRequired
           projects={[]}
           roomLabel="from People"
+          unpickable={me ? [me] : []}
           onSubmit={handOff}
           onClose={() => setAssigning(null)}
         />
@@ -247,7 +239,7 @@ function Row({
 }: {
   member: RosterMember
   you: boolean
-  /** Absent for a row nothing can be addressed to (an agent with no member account). */
+  /** Absent for a row nothing can be addressed to (no member account), and Assign for your own row. */
   onMessage?: () => void
   onAssign?: () => void
 }) {
@@ -303,7 +295,7 @@ function Row({
             {detail}
           </SizableText>
         ) : null}
-        {!onAssign ? (
+        {!hasAccount(member) ? (
           <SizableText fontSize={rung.chip} style={{ color: paint.dim }}>
             Not a member yet: add it to the space to message or assign it.
           </SizableText>
@@ -338,17 +330,7 @@ function Row({
 }
 
 /** Where the work went: the owner, what they are, and what happens next. */
-function Handed({
-  sent,
-  you,
-  onOpen,
-  onDismiss,
-}: {
-  sent: Sent
-  you: boolean
-  onOpen?: () => void
-  onDismiss: () => void
-}) {
+function Handed({ sent, onOpen, onDismiss }: { sent: Sent; onOpen: () => void; onDismiss: () => void }) {
   const owner = sent.meta.owner
   const bot = owner.kind === 'bot'
   return (
@@ -375,24 +357,18 @@ function Handed({
         </SizableText>
         {bot ? <Bot size={12} color={paint.ink} /> : <User size={12} color={paint.ink} />}
         <SizableText fontSize={rung.small} fontWeight="600" style={{ color: paint.ink }}>
-          {`${bot ? '@' : ''}${owner.name} (${bot ? 'Bot' : 'Person'})${you ? ' — you' : ''}`}
+          {`${bot ? '@' : ''}${owner.name} (${bot ? 'Bot' : 'Person'})`}
         </SizableText>
       </XStack>
       <SizableText fontSize={rung.small} style={{ color: paint.mute }}>
         {`Next action: ${handoffNextAction(sent.meta)}`}
       </SizableText>
       <XStack gap={8} pt={2} flexWrap="wrap">
-        {onOpen ? (
-          <Button size="sm" variant="outline" onPress={onOpen}>
-            <SizableText fontSize={rung.small} style={{ color: paint.ink }}>
-              {`Open conversation with ${owner.name}`}
-            </SizableText>
-          </Button>
-        ) : (
-          <SizableText fontSize={rung.small} style={{ color: paint.dim }}>
-            Recorded for you; no message was posted.
+        <Button size="sm" variant="outline" onPress={onOpen}>
+          <SizableText fontSize={rung.small} style={{ color: paint.ink }}>
+            {`Open conversation with ${owner.name}`}
           </SizableText>
-        )}
+        </Button>
         <Button
           size="sm"
           variant="ghost"

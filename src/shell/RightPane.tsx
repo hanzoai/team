@@ -5,6 +5,7 @@
  *  1. Mattermost's simultaneous `Thread` RHS (real replies from `/v1/team/messages/:id/replies`)
  *  2. Workforce & Members Roster (real humans from `/v1/team/members` & real bots from `/v1/agents`)
  */
+import { hasAccount } from '~/workspace/mappers.ts'
 import { Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import { ArrowUp, Check, MessagesSquare, X } from '@hanzogui/lucide-icons-2'
 import { useState } from 'react'
@@ -69,7 +70,8 @@ export function RightPane() {
       return
     }
     const dmId = await openDmWithMember(member.id).catch(() => null)
-    navigate(dmId ? `/chat/${dmId}` : `/chat/with-${member.id}`)
+    if (dmId) navigate(`/chat/${dmId}`)
+    else if (hasAccount(member)) navigate(`/chat/with-${member.id}`)
   }
 
   if (showThread && parentMsg) {

@@ -43,6 +43,7 @@ import { readTeamSettings, writeTeamSettings } from '../settings/preferences.ts'
 import {
   buildMemoryNodes,
   formatClock,
+  hasAccount,
   mapChannelsToWorkspace,
   mapDocsToSpaces,
   mapDtoToMessage,
@@ -799,6 +800,12 @@ export function isDmBetween(members: readonly string[] | undefined, me: string, 
   return have.size === want.size && [...want].every((id) => have.has(id))
 }
 
+/**
+ * The direct conversation with a roster member, opened or found. Resolves to
+ * null — without asking the server — when there is no workspace or the member
+ * has no account (an agent only `/v1/agents` knows): nothing can be addressed
+ * to it, and callers must not fall back to a `/chat/with-<id>` address for it.
+ */
 export async function openDmWithMember(memberIdOrHandle: string): Promise<string | null> {
   const clean = memberIdOrHandle.replace(/^(dm-|with-)/, '').trim()
   if (!clean) return null
@@ -806,6 +813,7 @@ export async function openDmWithMember(memberIdOrHandle: string): Promise<string
     (m) => m.id === clean || m.handle.toLowerCase() === clean.toLowerCase() || m.agentId === clean || bareAccount(m.id) === clean,
   )
   const targetId = member?.id ?? clean
+  if (!hasAccount({ id: targetId })) return null
   const me = bareAccount(state.currentUser?.accountId || state.currentUser?.id || '')
   const existing = state.channels.find((c) => c.kind === 'dm' && isDmBetween(c.members, me, targetId))
   if (existing) return existing.id

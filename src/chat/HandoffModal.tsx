@@ -9,6 +9,7 @@ import { Bot, Send, ShieldCheck, User, X } from '@hanzogui/lucide-icons-2'
 
 import type { HandoffOwner } from '~/handoff/handoff.ts'
 import { caps, paint, ring, round, rung } from '~/theme/theme.ts'
+import { bareAccount } from '~/data/model.ts'
 import { assignable, initialOwner, isBot, kindLabel, ownerOf } from './bots.ts'
 import type { Person } from './chat.ts'
 
@@ -34,6 +35,7 @@ export function HandoffModal({
   defaultApprovalRequired,
   projects,
   roomLabel,
+  unpickable = [],
   onSubmit,
   onClose,
 }: {
@@ -43,10 +45,12 @@ export function HandoffModal({
   defaultApprovalRequired: boolean
   projects: readonly ProjectOption[]
   roomLabel: string
+  /** Accounts that may not own this handoff (e.g. the sender, from the directory). Bare or full ids. */
+  unpickable?: readonly string[]
   onSubmit: (payload: HandoffSubmit) => Promise<void>
   onClose: () => void
 }) {
-  const sortedRoster = assignable(people)
+  const sortedRoster = assignable(people).filter((p) => !unpickable.some((id) => bareAccount(id) === bareAccount(p.id)))
 
   const cleanedInitial = initialText.trim()
   const firstLine = cleanedInitial.split('\n')[0]?.slice(0, 100) ?? ''
