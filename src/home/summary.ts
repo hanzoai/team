@@ -1,11 +1,10 @@
 /**
- * Pure executive summary for Workspace Home (#391).
+ * Who holds the open work, for Workspace Home (#391).
  *
- * Computes counts and groupings strictly from real workspace records —
- * never fabricated metrics, sample tasks, or synthetic activity.
+ * Computed strictly from the board's real issues — never fabricated metrics or
+ * sample tasks. Pending decisions are not counted here: they are the handoff
+ * store's `usePendingApprovals`, read where they are shown.
  */
-import type { HandoffRecord } from '../handoff/handoff.ts'
-import type { Note } from '../inbox/note.ts'
 import type { Issue } from '../tracker/board/model.ts'
 import { isOverdue } from '../tracker/source.ts'
 
@@ -21,26 +20,17 @@ export interface OwnerLoad {
 export interface HomeSummary {
   activeCount: number
   overdueCount: number
-  pendingApprovalsCount: number
-  unreadNotesCount: number
-  overdueIssues: Issue[]
   owners: OwnerLoad[]
-  recentNotes: Note[]
 }
 
 export function buildHomeSummary({
   issues,
-  approvals,
-  notes,
   now = Date.now(),
 }: {
   issues: readonly Issue[]
-  approvals: readonly HandoffRecord[]
-  notes: readonly Note[]
   now?: number
 }): HomeSummary {
   const active = issues.filter((i) => i.status !== 'done')
-  const overdueIssues = active.filter((i) => isOverdue(i.dueDate, i.status, now))
 
   const byOwner = new Map<string, OwnerLoad>()
   for (const issue of active) {
@@ -67,16 +57,10 @@ export function buildHomeSummary({
   }
 
   const owners = [...byOwner.values()].sort((a, b) => b.overdue - a.overdue || b.active - a.active || a.name.localeCompare(b.name))
-  const unreadNotesCount = notes.reduce((n, row) => n + (row.seen ? 0 : 1), 0)
-  const recentNotes = [...notes].sort((a, b) => b.at - a.at).slice(0, 8)
 
   return {
     activeCount: active.length,
-    overdueCount: overdueIssues.length,
-    pendingApprovalsCount: approvals.length,
-    unreadNotesCount,
-    overdueIssues,
+    overdueCount: owners.reduce((n, o) => n + o.overdue, 0),
     owners,
-    recentNotes,
   }
 }

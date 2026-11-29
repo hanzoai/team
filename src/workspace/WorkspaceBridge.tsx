@@ -27,6 +27,8 @@ export function WorkspaceBridge() {
   const { standing: sessionStanding, who, guest } = useSession()
   const { all, current, choose, plane, connection } = useSpace()
   const hydratedKeyRef = useRef<string>('')
+  const checkedAsRef = useRef<string>('')
+  const hydrationRef = useRef<Promise<string> | null>(null)
 
   // Wire org switching from Guild Rail / Sidebar straight to <Space>.choose(slug)
   useEffect(() => {
@@ -58,19 +60,30 @@ export function WorkspaceBridge() {
     syncSpacesList(all, current)
   }, [all, current])
 
-  // Hydrate full live workspace state when active space changes
+  // Hydrate full live workspace state once per space. The REST reads do not
+  // need the transactor's account, which arrives a round trip later; keying on
+  // it fetched all eight endpoints a second time on every load. When that
+  // account turns out to differ from the identity the channels were labelled
+  // with, only the channel list is re-read.
   useEffect(() => {
     if (sessionStanding !== 'in' || guest || !current?.uuid) return
     const accountId = bareAccount(plane?.account ?? '')
-    const key = `${current.uuid}:${accountId}`
-    if (hydratedKeyRef.current === key) return
-    hydratedKeyRef.current = key
-    void hydrateWorkspaceFromBackend({
-      spaceUuid: current.uuid,
-      spaceSlug: current.url,
-      spaces: all,
-      current,
-      accountId: accountId || undefined,
+    if (hydratedKeyRef.current !== current.uuid) {
+      hydratedKeyRef.current = current.uuid
+      checkedAsRef.current = accountId
+      hydrationRef.current = hydrateWorkspaceFromBackend({
+        spaceUuid: current.uuid,
+        spaceSlug: current.url,
+        spaces: all,
+        current,
+        accountId: accountId || undefined,
+      })
+      return
+    }
+    if (!accountId || accountId === checkedAsRef.current) return
+    checkedAsRef.current = accountId
+    void hydrationRef.current?.then((labelledAs) => {
+      if (bareAccount(labelledAs) !== accountId) void refreshChannelsFromBackend()
     })
   }, [sessionStanding, guest, current, all, plane?.account])
 

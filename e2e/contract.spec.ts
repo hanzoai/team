@@ -24,7 +24,11 @@ interface ContractHarness {
   consoleErrors: string[]
 }
 
-async function setupContractHarness(page: Page): Promise<ContractHarness> {
+async function setupContractHarness(
+  page: Page,
+  // Documents the transactor answers `findAll` with, by class (default: none).
+  planeDocs: Record<string, unknown[]> = {},
+): Promise<ContractHarness> {
   const harness: ContractHarness = {
     requests: [],
     livekitWsUrls: [],
@@ -112,9 +116,12 @@ async function setupContractHarness(page: Page): Promise<ContractHarness> {
         return
       }
       try {
-        const rpc = JSON.parse(text) as { id?: number; method?: string }
+        const rpc = JSON.parse(text) as { id?: number; method?: string; params?: unknown[] }
         if (typeof rpc.id === 'number') {
-          const result = rpc.method === 'findAll' ? [] : { version: '1.0', serverVersion: 'e2e' }
+          const result =
+            rpc.method === 'findAll'
+              ? (planeDocs[String(rpc.params?.[0] ?? '')] ?? [])
+              : { version: '1.0', serverVersion: 'e2e' }
           ws.send(Buffer.from(zapFrame(rpc.id, ZapKind.response, rpc.method ?? '', { id: rpc.id, result })))
         }
       } catch {
@@ -829,4 +836,67 @@ test('people directory: work goes to the exact 1:1 DM with its owner, and never 
   expect(postsTo(`dm-${DEV_UUID}`)).toBe(1)
   expect(postsTo(GROUP_DM)).toBe(0)
   expect(h.pageErrors).toEqual([])
+})
+
+// A board the transactor serves: one project, its statuses, two people stored
+// the platform's way (`Last,First`), and three open issues — one of them a
+// handoff waiting on an approval.
+const PROJECT_ID = 'proj-launch'
+const ADA_PERSON = 'person-ada'
+const GRACE_PERSON = 'person-grace'
+const handoff = {
+  owner: { id: GRACE_PERSON, name: 'Grace Hopper', kind: 'person' },
+  handedOffBy: 'Ada Lovelace',
+  handedOffAt: Date.now() - 600_000,
+  approvalRequired: true,
+  approvalState: 'pending',
+  deliverable: { summary: 'Release notes drafted', completedAt: Date.now() - 300_000, verified: false, version: 1 },
+}
+const boardDocs: Record<string, unknown[]> = {
+  'tracker:class:Project': [
+    { _id: PROJECT_ID, _class: 'tracker:class:Project', space: PROJECT_ID, modifiedOn: 1, name: 'Launch', identifier: 'LCH', sequence: 3 },
+  ],
+  'tracker:class:IssueStatus': [
+    { _id: 'st-todo', _class: 'tracker:class:IssueStatus', space: PROJECT_ID, modifiedOn: 1, name: 'Todo', category: 'tracker:issueStatusCategory:Unstarted' },
+    { _id: 'st-doing', _class: 'tracker:class:IssueStatus', space: PROJECT_ID, modifiedOn: 1, name: 'In Progress', category: 'tracker:issueStatusCategory:Started' },
+  ],
+  'contact:class:Person': [
+    { _id: ADA_PERSON, _class: 'contact:class:Person', space: 'contact', modifiedOn: 1, name: 'Lovelace,Ada', personUuid: HUMAN_UUID },
+    { _id: GRACE_PERSON, _class: 'contact:class:Person', space: 'contact', modifiedOn: 1, name: 'Hopper,Grace' },
+  ],
+  'tracker:class:Issue': [
+    { _id: 'iss-1', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Ship the release notes', status: 'st-doing', priority: 2, number: 1, assignee: GRACE_PERSON, description: `Draft and publish.\n\n<!-- hanzo:handoff:v1 ${JSON.stringify(handoff)} -->` },
+    { _id: 'iss-2', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Fix the login redirect', status: 'st-todo', priority: 3, number: 2, assignee: ADA_PERSON },
+    { _id: 'iss-3', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Review the pricing page', status: 'st-todo', priority: 3, number: 3, assignee: ADA_PERSON },
+  ],
+}
+
+test('live /home shows the decisions waiting, open work by owner name, and recent changes that open their record', async ({ page }) => {
+  const h = await setupContractHarness(page, boardDocs)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+
+  const decisions = page.getByTestId('home-decisions')
+  await expect(decisions).toContainText('Ship the release notes', { timeout: 15_000 })
+
+  const owners = page.getByTestId('home-owners')
+  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('Ada Lovelace')
+  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('2 open')
+  await expect(owners.getByTestId(`home-owner-${GRACE_PERSON}`)).toContainText('Grace Hopper')
+  await expect(owners).not.toContainText('Lovelace,Ada')
+
+  await page.getByTestId('home-attention-inbox-1').click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${GENERAL_CH_ID}`))
+  await expect(page.getByText('Production build is green')).toBeVisible()
+  expect(h.pageErrors).toEqual([])
+})
+
+test('loading /home reads each workspace endpoint once', async ({ page }) => {
+  const h = await setupContractHarness(page)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  // Let a late second hydration (the old account-keyed one) have its chance to fire.
+  await page.waitForTimeout(1_500)
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs', '/v1/agents', '/v1/bot/members', '/v1/meet/health', '/v1/meet/session']) {
+    expect(h.requests.filter((r) => r.method === 'GET' && r.path === path).length, path).toBe(1)
+  }
 })

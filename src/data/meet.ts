@@ -5,15 +5,15 @@
  * `wss://live.hanzo.ai` (resolved at runtime from `/v1/meet/session` & `/v1/meet/call`)
  * using signed LiveKit JWTs minted by `POST /v1/meet/getToken`.
  */
-import {
+// Types only: the media SDK is the largest module in the app and nobody needs
+// it until they join a room, so `join` loads it then (its own chunk).
+import type {
   ConnectionState,
+  LocalParticipant,
+  Participant,
+  RemoteParticipant,
+  RemoteTrack,
   Room,
-  RoomEvent,
-  Track,
-  type LocalParticipant,
-  type Participant,
-  type RemoteParticipant,
-  type RemoteTrack,
 } from 'livekit-client'
 
 import { meet } from './api.ts'
@@ -271,7 +271,7 @@ export class MeetClient {
   }
 
   private attachAudio(track: RemoteTrack): void {
-    if (track.kind !== Track.Kind.Audio || typeof document === 'undefined') return
+    if (track.kind !== 'audio' || typeof document === 'undefined') return
     const sid = track.sid ?? `audio-${Date.now()}`
     if (this.audioElements.has(sid)) return
     const el = track.attach()
@@ -338,6 +338,7 @@ export class MeetClient {
 
       installRtcIceSanitizer()
 
+      const { ConnectionState, Room, RoomEvent } = await import('livekit-client')
       const room = new Room({
         adaptiveStream: true,
         dynacast: true,

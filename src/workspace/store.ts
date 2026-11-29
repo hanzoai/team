@@ -303,9 +303,9 @@ export async function hydrateWorkspaceFromBackend(opts: {
   spaces: readonly SpaceRow[]
   current: SpaceRow
   accountId?: string
-}): Promise<void> {
+}): Promise<string> {
   const { spaceUuid, spaces, current } = opts
-  if (!spaceUuid) return
+  if (!spaceUuid) return ''
 
   emit({ ...state, hydrating: true, hydrateError: null, activeSpaceUuid: spaceUuid, activeOrgId: current.url })
 
@@ -393,6 +393,7 @@ export async function hydrateWorkspaceFromBackend(opts: {
 
   const targetRoom = state.activeRoomId ?? channels.find((c) => c.kind === 'channel')?.id ?? channels[0]?.id
   if (targetRoom) void loadRoomMessages(targetRoom)
+  return myAccountId
 }
 
 export async function refreshChannelsFromBackend(): Promise<void> {

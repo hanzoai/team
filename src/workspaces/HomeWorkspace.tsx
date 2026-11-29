@@ -1,17 +1,25 @@
 /**
  * Hanzo Team Home Workspace (`/home`)
  *
- * Wired to real workspace channels, members, agents, and `/v1/team/inbox` notifications.
+ * What is waiting on a decision (the handoff store's pending approvals), who
+ * holds the open work (the board's issues, by owner's name), and what changed
+ * (the `/v1/team/inbox` notifications) — each row opens the record it names.
  */
 import { Popover } from '@hanzo/gui'
 import { ScrollArea, SizableText, Textarea, XStack, YStack } from '@hanzo/ui'
-import { ArrowUp, AtSign, ChevronRight, Plus } from '@hanzogui/lucide-icons-2'
-import { useState } from 'react'
+import { ArrowUp, AtSign, Bot, ChevronRight, Plus, User } from '@hanzogui/lucide-icons-2'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import { usePendingApprovals } from '~/handoff/store.ts'
+import { buildHomeSummary } from '~/home/summary.ts'
+import { ApprovalCard } from '~/inbox/ApprovalCard.tsx'
+import { useBoard } from '~/serve.tsx'
 import { press } from '~/shell/press.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
+import type { Issue } from '~/tracker/board/model.ts'
+import { formatDueDate } from '~/tracker/source.ts'
 import {
   markAttentionRead,
   sendWorkspaceMessage,
@@ -128,10 +136,14 @@ export function HomeWorkspace() {
             />
           </XStack>
 
-          {/* Real Inbox / Attention Rows */}
+          <Decisions />
+
+          <Owners />
+
+          {/* Recent changes: the inbox's notifications, each opening where it happened */}
           <YStack gap={8}>
             <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }} pb={4}>
-              Needs your attention
+              Recent changes
             </SizableText>
 
             {attention.length === 0 ? (
@@ -394,6 +406,169 @@ function MetricTile({
       <SizableText fontSize={12} style={{ color: paint.dim }}>
         {label}
       </SizableText>
+    </YStack>
+  )
+}
+
+/** A section's heading, with how many rows it holds once that is known. */
+function Heading({ title, count }: { title: string; count?: number }) {
+  return (
+    <XStack items="baseline" gap={8} pb={4}>
+      <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
+        {title}
+      </SizableText>
+      {count !== undefined ? (
+        <SizableText fontSize={12} style={{ color: paint.dim }}>
+          {String(count)}
+        </SizableText>
+      ) : null}
+    </XStack>
+  )
+}
+
+/** A quiet sentence standing where rows would be. */
+function Quiet({ children }: { children: string }) {
+  return (
+    <YStack p={18} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
+      <SizableText fontSize={13} style={{ color: paint.dim }}>
+        {children}
+      </SizableText>
+    </YStack>
+  )
+}
+
+/** Pending decisions: the one handoff store, approved or sent back right here. */
+function Decisions() {
+  const approvals = usePendingApprovals()
+  return (
+    <YStack gap={8} data-testid="home-decisions">
+      <Heading title="Waiting on a decision" count={approvals.length} />
+      {approvals.length === 0 ? (
+        <Quiet>No handoffs are waiting on an approval.</Quiet>
+      ) : (
+        <YStack rounded={14} borderWidth={1} overflow="hidden" style={{ backgroundColor: paint.card, borderColor: paint.border }}>
+          {approvals.map((rec) => (
+            <ApprovalCard key={rec.id} record={rec} />
+          ))}
+        </YStack>
+      )}
+    </YStack>
+  )
+}
+
+/** Open work grouped by who holds it, by name; each issue opens on the board. */
+function Owners() {
+  const navigate = useNavigate()
+  const source = useBoard()
+  const [issues, setIssues] = useState<Issue[] | null>(null)
+  const [error, setError] = useState<Error | null>(null)
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    if (!source) return
+    setError(null)
+    return source.watch(
+      (next) => {
+        setIssues(next)
+        setError(null)
+      },
+      setError,
+    )
+  }, [source, retry])
+
+  const summary = useMemo(() => buildHomeSummary({ issues: issues ?? [] }), [issues])
+
+  return (
+    <YStack gap={8} data-testid="home-owners">
+      <Heading title="Open work by owner" count={issues ? summary.activeCount : undefined} />
+      {error ? (
+        <YStack
+          p={18}
+          gap={8}
+          rounded={14}
+          borderWidth={1}
+          items="flex-start"
+          role="alert"
+          style={{ backgroundColor: paint.card, borderColor: paint.border }}
+        >
+          <SizableText fontSize={13} style={{ color: paint.ink }}>
+            {error.message}
+          </SizableText>
+          <XStack
+            {...press(() => setRetry((n) => n + 1), 'Try again')}
+            px={10}
+            py={5}
+            rounded={6}
+            borderWidth={1}
+            style={{ borderColor: paint.border }}
+            focusVisibleStyle={ring}
+          >
+            <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
+              Try again
+            </SizableText>
+          </XStack>
+        </YStack>
+      ) : issues === null ? (
+        <Quiet>Loading the board…</Quiet>
+      ) : summary.owners.length === 0 ? (
+        <Quiet>No open issues.</Quiet>
+      ) : (
+        <YStack rounded={14} borderWidth={1} overflow="hidden" style={{ backgroundColor: paint.card, borderColor: paint.border }}>
+          {summary.owners.map((owner, idx) => (
+            <YStack
+              key={owner.id}
+              px={14}
+              py={12}
+              gap={6}
+              borderTopWidth={idx > 0 ? 1 : 0}
+              style={{ borderTopColor: paint.rule }}
+              data-testid={`home-owner-${owner.id}`}
+            >
+              <XStack items="center" justify="space-between" gap={8}>
+                <XStack items="center" gap={6} minW={0} flex={1}>
+                  {owner.bot ? <Bot size={14} color={paint.ink} /> : <User size={14} color={paint.ink} />}
+                  <SizableText fontSize={13.5} fontWeight="600" numberOfLines={1} style={{ color: paint.ink }}>
+                    {owner.name}
+                  </SizableText>
+                </XStack>
+                <SizableText fontSize={12} style={{ color: owner.overdue > 0 ? paint.alert : paint.dim }}>
+                  {owner.overdue > 0 ? `${owner.active} open · ${owner.overdue} overdue` : `${owner.active} open`}
+                </SizableText>
+              </XStack>
+              {owner.issues.slice(0, 4).map((issue) => (
+                <XStack
+                  key={issue.id}
+                  {...press(() => navigate(`/issues?issue=${encodeURIComponent(issue.id)}`), `Open ${issue.key}`)}
+                  px={8}
+                  py={5}
+                  gap={8}
+                  rounded={6}
+                  items="center"
+                  hoverStyle={{ background: paint.rowHover }}
+                  focusVisibleStyle={ring}
+                >
+                  <SizableText
+                    fontSize={11.5}
+                    fontWeight="600"
+                    shrink={0}
+                    style={{ color: paint.mute, fontFamily: 'var(--font-mono)' }}
+                  >
+                    {issue.key}
+                  </SizableText>
+                  <SizableText fontSize={13} flex={1} numberOfLines={1} style={{ color: paint.fg }}>
+                    {issue.title}
+                  </SizableText>
+                  {issue.dueDate ? (
+                    <SizableText fontSize={11.5} shrink={0} style={{ color: paint.dim }}>
+                      {formatDueDate(issue.dueDate)}
+                    </SizableText>
+                  ) : null}
+                </XStack>
+              ))}
+            </YStack>
+          ))}
+        </YStack>
+      )}
     </YStack>
   )
 }
