@@ -34,6 +34,8 @@ interface HarnessFaults {
   inboxFails?: boolean
   /** The account `selectWorkspace` names, when it should differ from the IAM subject. */
   planeAccount?: string
+  /** `getUserWorkspaces` answers no spaces at all. */
+  noSpaces?: boolean
 }
 
 async function setupContractHarness(
@@ -200,6 +202,7 @@ async function setupContractHarness(
 
     if (path === '/v1/team/account' && method === 'POST') {
       const rpc = (body as { method?: string })?.method
+      if (rpc === 'getUserWorkspaces' && faults.noSpaces) return json({ result: [] })
       if (rpc === 'getUserWorkspaces') {
         return json({
           result: [{ uuid: SPACE_UUID, name: 'Hanzo', url: 'hanzo', org: 'hanzo', role: 'OWNER' }],
@@ -983,4 +986,13 @@ test('/home reads everything again as the transactor account when it differs fro
   for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs']) {
     await expect.poll(() => h.requests.filter((r) => r.method === 'GET' && r.path === path).length, { message: path }).toBe(2)
   }
+})
+
+test('/home with no space at all says there is nothing waiting, not "Loading the board" forever', async ({ page }) => {
+  const h = await setupContractHarness(page, {}, { noSpaces: true })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('home-decisions')).toContainText('No handoffs are waiting', { timeout: 15_000 })
+  await expect(page.getByTestId('home-owners')).toContainText('No open issues')
+  await expect(page.locator('body')).not.toContainText('Loading the board')
+  expect(h.pageErrors).toEqual([])
 })

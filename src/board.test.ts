@@ -160,3 +160,12 @@ test('a concurrent edit by someone else is not reported as this write failing', 
     return true
   })
 })
+
+test('an assignee the space cannot name is "Unknown member", never dropped and never the raw id', async () => {
+  const { crew, UNKNOWN_MEMBER } = await import('./board.ts')
+  const crowd = [{ _id: 'person-ada', _class: Class.person, space: 'contact', modifiedOn: 1, name: 'Lovelace,Ada' }]
+  const held = crew({ assignee: 'person-gone', collaborators: ['person-ada', 'person-x'] }, crowd)
+  assert.deepEqual(held.map((p) => p.name), [UNKNOWN_MEMBER, 'Ada Lovelace'])
+  assert.ok(!held.some((p) => p.name.includes('person-gone')))
+  assert.deepEqual(crew({ assignee: null }, crowd), [])
+})

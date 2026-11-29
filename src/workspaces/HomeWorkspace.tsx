@@ -119,18 +119,20 @@ export function HomeWorkspace() {
           {/* 3 Real Metric Tiles */}
           <XStack gap={8} $md={{ gap: 12 }}>
             <MetricTile
-              count={String(publicChannelCount)}
+              count={hydrating ? '' : String(publicChannelCount)}
               label="Channels"
               onPress={() => navigate(primaryChannel ? `/chat/${primaryChannel.id}` : '/chat')}
             />
             <MetricTile
-              count={String(activeBotsCount)}
+              count={hydrating ? '' : String(activeBotsCount)}
               label="Active bots"
+              short="Bots"
               onPress={() => navigate('/office')}
             />
             <MetricTile
               count={inboxError || hydrating ? '' : String(inboxUnread)}
               label="Unread inbox"
+              short="Unread"
               onPress={() => navigate('/inbox')}
             />
           </XStack>
@@ -377,10 +379,13 @@ export function HomeWorkspace() {
 function MetricTile({
   count,
   label,
+  short = label,
   onPress,
 }: {
   count: string
   label: string
+  /** The label at phone width, where three tiles share one row. */
+  short?: string
   onPress: () => void
 }) {
   return (
@@ -401,7 +406,10 @@ function MetricTile({
       <SizableText fontSize={18} lineHeight={24} $md={{ fontSize: 23, lineHeight: 30 }} fontWeight="600" style={{ color: paint.ink }}>
         {count || '\u00a0'}
       </SizableText>
-      <SizableText fontSize={11.5} numberOfLines={1} $md={{ fontSize: 12 }} style={{ color: paint.dim }}>
+      <SizableText fontSize={11.5} numberOfLines={1} $md={{ display: 'none' }} style={{ color: paint.dim }}>
+        {short}
+      </SizableText>
+      <SizableText fontSize={12} numberOfLines={1} display="none" $md={{ display: 'flex' }} style={{ color: paint.dim }}>
         {label}
       </SizableText>
     </YStack>

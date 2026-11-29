@@ -86,7 +86,8 @@ export function WorkspaceBridge() {
     if (!accountId || accountId === checkedAsRef.current) return
     checkedAsRef.current = accountId
     hydrationRef.current = (hydrationRef.current ?? Promise.resolve('')).then((labelledAs) =>
-      bareAccount(labelledAs) === accountId ? labelledAs : hydrate(),
+      // A space switched away from meanwhile is not re-read as this account.
+      hydratedKeyRef.current !== space.uuid || bareAccount(labelledAs) === accountId ? labelledAs : hydrate(),
     )
   }, [sessionStanding, guest, current, all, plane?.account])
 
