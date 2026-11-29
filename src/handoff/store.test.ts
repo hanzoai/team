@@ -10,6 +10,7 @@ import {
   pendingApprovals,
   requestHandoffChanges,
   resetHandoffStore,
+  setHandoffSpace,
   submitHandoffDeliverable,
   syncBoardHandoffs,
 } from './store.ts'
@@ -189,4 +190,94 @@ test('approve leaves the pending queue only once the write has landed', async ()
   assert.equal(patches[0]!.patch.status, 'done')
   assert.equal(patches[0]!.patch.done, 1)
   assert.equal(parseHandoff(patches[0]!.patch.description).handoff?.approvalState, 'approved')
+})
+
+/** A writer whose writes are held open until the test lets them land. */
+const heldWriter = () => {
+  const calls: { id: string; patch: IssuePatch }[] = []
+  const gates: Array<() => void> = []
+  return {
+    calls,
+    land: () => gates.shift()?.(),
+    source: {
+      update(id: string, patch: IssuePatch) {
+        calls.push({ id, patch })
+        return new Promise<void>((resolve) => gates.push(resolve))
+      },
+    },
+  }
+}
+
+test('a chat handoff added after its issue is already on the board is not a second pending entry', () => {
+  resetHandoffStore('space-dup')
+  const issue = pendingIssue()
+  syncBoardHandoffs([issue], heldWriter().source)
+  addHandoffRecord({
+    id: 'chat:room-1:1',
+    issueId: issue.id,
+    title: issue.title,
+    body: 'Rotate and verify',
+    status: 'progress',
+    meta: parseHandoff(issue.description).handoff!,
+    updatedAt: 1_000,
+  })
+  assert.deepEqual(
+    pendingApprovals(getHandoffs()).map((h) => h.id),
+    ['issue:iss-20'],
+  )
+})
+
+test('a second transition on a handoff being saved is refused, and only one write is sent', async () => {
+  resetHandoffStore('space-inflight')
+  const w = heldWriter()
+  syncBoardHandoffs([pendingIssue()], w.source)
+  const first = approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 })
+  const second = requestHandoffChanges('issue:iss-20', { reviewedBy: 'Zach', note: 'wait', now: 5_001 })
+  second.catch(() => {})
+  w.land()
+  w.land()
+  await first
+  await assert.rejects(second, /already being saved/)
+  assert.equal(w.calls.length, 1)
+  assert.equal(pendingApprovals(getHandoffs()).length, 0)
+})
+
+test('a write that lands after the space changed does not commit into the new space', async () => {
+  resetHandoffStore('space-a')
+  const w = heldWriter()
+  syncBoardHandoffs([pendingIssue()], w.source)
+  const done = approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 })
+  setHandoffSpace('space-b')
+  w.land()
+  await done
+  assert.deepEqual(getHandoffs(), [], 'space-b never held this handoff')
+})
+
+test('the commit merges onto the record as it is now, and later writes start from the patched issue', async () => {
+  resetHandoffStore('space-merge')
+  const w = heldWriter()
+  const issue = pendingIssue()
+  syncBoardHandoffs([issue], w.source)
+  const done = submitHandoffDeliverable('issue:iss-20', { summary: 'Rotated', completedBy: 'Dev', now: 4_000 })
+  // A board revision renames the issue while the write is out.
+  syncBoardHandoffs([{ ...issue, title: 'Rotate billing webhook (prod)' }], w.source)
+  w.land()
+  await done
+  const rec = getHandoffs().find((h) => h.id === 'issue:iss-20')!
+  assert.equal(rec.title, 'Rotate billing webhook (prod)', 'the rename is not undone by the commit')
+  assert.equal(rec.meta.deliverable?.summary, 'Rotated')
+
+  const next = approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 })
+  w.land()
+  await next
+  assert.equal(
+    parseHandoff(w.calls[1]!.patch.description).handoff?.deliverable?.summary,
+    'Rotated',
+    'the second write keeps what the first one saved',
+  )
+})
+
+test('a transition on a handoff that is not in the store rejects', async () => {
+  resetHandoffStore('space-missing')
+  await assert.rejects(approveHandoffRecord('issue:nope', { approvedBy: 'Zach' }), /no longer in the approval inbox/)
 })

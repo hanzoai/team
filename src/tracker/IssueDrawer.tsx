@@ -31,15 +31,14 @@ import {
 import { useSession } from '~/data/session.tsx'
 import {
   approvalLabel,
-  approveHandoff,
   createHandoff,
   formatHandoff,
   handoffNextAction,
   issueHandoffPatch,
   parseHandoff,
-  requestChanges,
   submitDeliverable,
 } from '~/handoff/handoff.ts'
+import { approveHandoffRecord, requestHandoffChanges } from '~/handoff/store.ts'
 import { setAsideKind, showAside } from '~/shell/aside.ts'
 import { caps, paint, ring, round, rung, state } from '~/theme/theme.ts'
 import { NAME, PRIORITY, STATUS, type Issue, type IssuePatch, type Person, type Source } from './board/model.ts'
@@ -108,6 +107,8 @@ export function IssueDrawer({
   const [deliverableArtifact, setDeliverableArtifact] = useState(handoff?.deliverable?.artifact ?? '')
   const [showPriorVersions, setShowPriorVersions] = useState(false)
   const [reviewNote, setReviewNote] = useState('')
+  const [reviewing, setReviewing] = useState<'approve' | 'changes' | null>(null)
+  const [reviewFailed, setReviewFailed] = useState<string | null>(null)
 
   useEffect(() => {
     setTitle(issue.title)
@@ -222,24 +223,27 @@ export function IssueDrawer({
     }
   }
 
-  const onApprove = () => {
-    if (!handoff) return
-    const next = approveHandoff(handoff, {
-      approvedBy: actorName,
-      note: reviewNote.trim() || undefined,
-    })
-    patchIssue(issueHandoffPatch(issue, next, bodyWithSource(description)))
-    setReviewNote('')
-  }
-
-  const onRequestChanges = () => {
-    if (!handoff) return
-    const next = requestChanges(handoff, {
-      reviewedBy: actorName,
-      note: reviewNote.trim() || 'Please revise and resubmit.',
-    })
-    patchIssue(issueHandoffPatch(issue, next, bodyWithSource(description)))
-    setReviewNote('')
+  /** A review goes through the handoff store, the one approve path the inbox uses too. */
+  const review = async (kind: 'approve' | 'changes') => {
+    if (!handoff || reviewing) return
+    setReviewing(kind)
+    setReviewFailed(null)
+    try {
+      const note = reviewNote.trim()
+      if (kind === 'approve') {
+        await approveHandoffRecord(`issue:${issue.id}`, { approvedBy: actorName, note: note || undefined })
+      } else {
+        await requestHandoffChanges(`issue:${issue.id}`, {
+          reviewedBy: actorName,
+          note: note || 'Please revise and resubmit.',
+        })
+      }
+      setReviewNote('')
+    } catch (err) {
+      setReviewFailed(err instanceof Error && err.message ? err.message : 'The review was not saved.')
+    } finally {
+      setReviewing(null)
+    }
   }
 
   const toggleLabel = (label: string) => {
@@ -866,7 +870,7 @@ export function IssueDrawer({
             </YStack>
 
             {/* Reviewer Approval Controls */}
-            {handoff && handoff.approvalState !== 'approved' ? (
+            {handoff && handoff.approvalState === 'pending' ? (
               <YStack gap={6} pt={4} borderTopWidth={1} borderColor="$edge">
                 <Input
                   height={28}
@@ -877,6 +881,11 @@ export function IssueDrawer({
                   bg="$panel"
                   borderColor="$edge"
                 />
+                {reviewFailed ? (
+                  <SizableText data-testid="drawer-review-error" role="alert" fontSize={rung.chip} style={{ color: paint.alert }}>
+                    {`Save failed: ${reviewFailed}`}
+                  </SizableText>
+                ) : null}
                 <XStack gap={8}>
                   <Button
                     data-testid="drawer-approve-handoff"
@@ -884,11 +893,12 @@ export function IssueDrawer({
                     height={28}
                     flex={1}
                     style={{ backgroundColor: state.done }}
-                    onPress={onApprove}
+                    disabled={reviewing !== null}
+                    onPress={() => void review('approve')}
                   >
                     <CheckCircle2 size={13} color={paint.ground} />
                     <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.ground }}>
-                      Approve & Complete
+                      {reviewing === 'approve' ? 'Saving…' : 'Approve & Complete'}
                     </SizableText>
                   </Button>
                   <Button
@@ -896,11 +906,12 @@ export function IssueDrawer({
                     size="xs"
                     height={28}
                     variant="outline"
-                    onPress={onRequestChanges}
+                    disabled={reviewing !== null}
+                    onPress={() => void review('changes')}
                   >
                     <RotateCcw size={12} />
                     <SizableText fontSize={rung.chip} fontWeight="600" color="$ink">
-                      Request changes
+                      {reviewing === 'changes' ? 'Saving…' : 'Request changes'}
                     </SizableText>
                   </Button>
                 </XStack>

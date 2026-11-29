@@ -175,18 +175,20 @@ export function Chat() {
       )
 
       // 2. Persist a real tracker issue when a project board is available.
-      if (boardSource?.add && payload.projectId) {
-        await boardSource.add('progress', payload.title, {
-          description: formatHandoff(payload.brief, meta),
-          assigneeId: payload.owner.id,
-          labels: handoffLabels([], meta.approvalState, false),
-          project: payload.projectId,
-        })
-      }
+      const issueId =
+        boardSource?.add && payload.projectId
+          ? await boardSource.add('progress', payload.title, {
+              description: formatHandoff(payload.brief, meta),
+              assigneeId: payload.owner.id,
+              labels: handoffLabels([], meta.approvalState, false),
+              project: payload.projectId,
+            })
+          : undefined
 
       // 3. Immediately surface in the Approval Inbox & room handoff strip.
       addHandoffRecord({
         id: `chat:${room.id}:${now}`,
+        issueId,
         title: payload.title,
         body: payload.brief,
         status: 'progress',

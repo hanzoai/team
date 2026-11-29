@@ -49,6 +49,7 @@ export const localBoardSource: Source = {
     }
     localIssues = [...localIssues, created]
     broadcast()
+    return created.id
   },
   async move(id: string, to: Status, before?: string) {
     const target = localIssues.find((i) => i.id === id)
