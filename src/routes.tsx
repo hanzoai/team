@@ -41,7 +41,7 @@ const LinkNotice = () => {
   useEffect(() => {
     if (!notice || notice === said) return
     said = notice
-    toast(notice, { duration: 10_000 })
+    toast.info(notice, { duration: 10_000 })
   }, [notice])
   return null
 }
