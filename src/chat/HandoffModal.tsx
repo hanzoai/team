@@ -65,10 +65,11 @@ export function HandoffModal({
   }, [projectId, projects])
 
   const selectedPerson = sortedRoster.find((p) => p.id === ownerId)
-  // The chosen owner is always among the pills drawn, wherever it sorts.
-  const shown = selectedPerson
-    ? [selectedPerson, ...sortedRoster.filter((p) => p.id !== selectedPerson.id)].slice(0, 12)
-    : sortedRoster.slice(0, 12)
+  // The chosen owner is always among the pills drawn: in its own place when
+  // that is among the first twelve, otherwise in the last slot.
+  const first = sortedRoster.slice(0, 12)
+  const shown =
+    selectedPerson && !first.includes(selectedPerson) ? [...first.slice(0, 11), selectedPerson] : first
   const canSend = Boolean(title.trim() && selectedPerson && !busy)
 
   const submit = async () => {

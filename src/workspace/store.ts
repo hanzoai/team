@@ -784,6 +784,21 @@ export async function createWorkspaceChannel(rawName: string, topic = ''): Promi
   return mapped.id
 }
 
+/**
+ * Whether a direct message is exactly the one between `me` and `target`: its
+ * member set is {me, target} — just {me} when the target is me — and nobody
+ * else. The same set comparison the server's openDirect makes (cloud apps/team
+ * channel_members.go), so a group DM, or another 1:1 that merely contains me,
+ * is never taken for this one. A DM whose members are unknown matches nothing;
+ * the server is asked and answers the existing one.
+ */
+export function isDmBetween(members: readonly string[] | undefined, me: string, target: string): boolean {
+  if (!members?.length || !me || !target) return false
+  const want = new Set([bareAccount(me), bareAccount(target)])
+  const have = new Set(members.map((id) => bareAccount(id)))
+  return have.size === want.size && [...want].every((id) => have.has(id))
+}
+
 export async function openDmWithMember(memberIdOrHandle: string): Promise<string | null> {
   const clean = memberIdOrHandle.replace(/^(dm-|with-)/, '').trim()
   if (!clean) return null
@@ -791,11 +806,8 @@ export async function openDmWithMember(memberIdOrHandle: string): Promise<string
     (m) => m.id === clean || m.handle.toLowerCase() === clean.toLowerCase() || m.agentId === clean || bareAccount(m.id) === clean,
   )
   const targetId = member?.id ?? clean
-  const existing = state.channels.find(
-    (c) =>
-      c.kind === 'dm' &&
-      (c.dmMemberId === targetId || (c.members ?? []).some((id) => bareAccount(id) === bareAccount(targetId))),
-  )
+  const me = bareAccount(state.currentUser?.accountId || state.currentUser?.id || '')
+  const existing = state.channels.find((c) => c.kind === 'dm' && isDmBetween(c.members, me, targetId))
   if (existing) return existing.id
   if (!state.activeSpaceUuid) return null
 
@@ -806,7 +818,7 @@ export async function openDmWithMember(memberIdOrHandle: string): Promise<string
     topic: 'Direct conversation',
     kind: 'dm',
     private: true,
-    members: channel.members ?? [targetId],
+    members: channel.members ?? [...new Set([me, targetId].filter(Boolean))],
     dmMemberId: targetId,
   }
   emit({ ...state, channels: [...state.channels.filter((c) => c.id !== mapped.id), mapped] })

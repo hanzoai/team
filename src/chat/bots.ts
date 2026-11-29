@@ -18,11 +18,13 @@ const WITH = 'with-'
 /**
  * Whether a member is one of the org's agents rather than a person.
  *
- * The ONE place the distinction is drawn. The server says it: `bot` on every
- * row of `GET /v1/team/members` (cloud apps/team members.go `teamMember.Bot`),
- * which the roster carries through unchanged. Every label, icon, group, filter
- * and handoff owner kind asks this, so a member can never be a bot in one
- * place and a person in the next.
+ * The server says it: `bot` on every row of `GET /v1/team/members` (cloud
+ * apps/team members.go `teamMember.Bot`). The workspace roster sets it from
+ * that flag OR a matching `/v1/bot/members` row (workspace/mappers.ts), and the
+ * transactor roster from the Person's `Agent` position (chat.ts). The
+ * directory, the handoff chooser and the bot helpers here all ask this; other
+ * surfaces (sidebar, office, home, workspace store, tracker drawer) still read
+ * `.bot` directly and are to move onto it.
  */
 export const isBot = (member: { bot?: boolean | null }): boolean => member.bot === true
 

@@ -94,6 +94,12 @@ function resolveBotPresence(
   }
 }
 
+/** The id prefix of a roster row that is an agent from `/v1/agents` with no member account. */
+export const AGENT_ONLY = 'agent:'
+
+/** Whether a roster row is an account a DM, a mention or a handoff can name. */
+export const hasAccount = (member: { id: string }): boolean => !member.id.startsWith(AGENT_ONLY)
+
 export function mapMembersToRoster(
   spaceUuid: string,
   members: readonly TeamMemberDto[],
@@ -180,7 +186,9 @@ export function mapMembersToRoster(
     const handle = slugHandle(ag.name)
     const botState = resolveBotPresence(undefined, ag)
     out.push({
-      id: ag.id,
+      // Not an account: this agent has no member row yet, so nothing can be
+      // addressed to it (POST /v1/team/dms names accounts). See `hasAccount`.
+      id: `${AGENT_ONLY}${ag.id}`,
       handle,
       name: ag.name,
       shortName: ag.name,

@@ -762,3 +762,33 @@ test('people directory: every row is a person or a bot, and work is assigned fro
   expect((posted?.body as { text?: string })?.text).toContain('Handoff: Audit the build output')
   expect(h.pageErrors).toEqual([])
 })
+
+test('people directory: assigning to yourself never posts into another DM', async ({ page }) => {
+  const h = await setupContractHarness(page)
+
+  await page.goto('/people', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('team-directory')).toBeVisible({ timeout: 15_000 })
+
+  // First hand work to @dev: its DM is opened and holds the handoff.
+  await page.getByTestId('directory-assign-dev').click()
+  await page.getByTestId('handoff-title-input').fill('Audit the build output')
+  await page.getByTestId('handoff-submit-btn').click()
+  await expect(page.getByTestId('directory-handed')).toContainText('@dev (Bot)')
+  const devPosts = () =>
+    h.requests.filter((r) => r.method === 'POST' && r.path === `/v1/team/channels/dm-${DEV_UUID}/messages`).length
+  expect(devPosts()).toBe(1)
+
+  // Then take a piece of work yourself, from your own row.
+  await page.getByTestId('directory-assign-alice-engineer').click()
+  await page.getByTestId('handoff-title-input').fill('Write the release notes')
+  await page.getByTestId('handoff-submit-btn').click()
+  const handed = page.getByTestId('directory-handed')
+  await expect(handed).toContainText('Handed off: Write the release notes')
+  await expect(handed).toContainText('Alice Engineer (Person)')
+
+  // Nothing more went to the bot's DM, and nothing else was posted for it.
+  expect(devPosts()).toBe(1)
+  const posts = h.requests.filter((r) => r.method === 'POST' && /\/messages$/.test(r.path))
+  expect(posts.length).toBe(1)
+  expect(h.pageErrors).toEqual([])
+})
