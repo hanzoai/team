@@ -107,11 +107,42 @@ export interface TeamDocsDto {
   teamspaces: TeamTeamspaceDto[]
 }
 
+/**
+ * `GET /v1/team/billing/plan`, in the backend's shape (cloud apps/team
+ * billing.go `planInfo`). Seats are the org's distinct active HUMAN members —
+ * guests included, a bot never. An empty `plan` means the licence could not be
+ * read there: show a dash, never a tier. `guestLimit` is absent when the plan
+ * caps no guests.
+ */
 export interface TeamBillingPlanDto {
-  plan?: string
-  seats?: number
-  guestCap?: number
-  [key: string]: unknown
+  plan: string
+  active: boolean
+  seats: number
+  guests: number
+  guestLimit?: number
+  upgradeUrl: string
+}
+
+const count = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null)
+
+/**
+ * Read the plan answer, refusing one without counts: a missing seat count is a
+ * failed read to be said out loud, never a zero.
+ */
+export function planOf(raw: unknown): TeamBillingPlanDto {
+  const r = (raw ?? {}) as Record<string, unknown>
+  const seats = count(r.seats)
+  const guests = count(r.guests)
+  if (seats === null || guests === null) throw new Error('the plan read carried no seat count')
+  const guestLimit = count(r.guestLimit)
+  return {
+    plan: typeof r.plan === 'string' ? r.plan : '',
+    active: r.active === true,
+    seats,
+    guests,
+    ...(guestLimit ? { guestLimit } : {}),
+    upgradeUrl: typeof r.upgradeUrl === 'string' ? r.upgradeUrl : '',
+  }
 }
 
 export interface MentionTarget {
@@ -336,5 +367,5 @@ export async function createTeamDoc(input: {
 }
 
 export async function getTeamBillingPlan(): Promise<TeamBillingPlanDto> {
-  return call<TeamBillingPlanDto>(team.plan)
+  return planOf(await call<unknown>(team.plan))
 }

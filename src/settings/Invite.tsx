@@ -7,17 +7,22 @@
  * nothing that expires and nothing to resend. The person is ADDED, and what
  * the adder shares afterwards is a link that opens THIS space for them
  * (`landingLink`), through sign-in if they have to sign in first.
+ *
+ * Above the Add button, the add's effect on seats and the role it grants is
+ * shown from the live plan read (./seatEffect.ts) — never a price.
  */
 import { Button, SizableText, XStack, YStack } from '@hanzo/ui'
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { INVITE_ROLES, invite, landingLink, mayInvite, type InviteRole, type Invited } from '~/data/account.ts'
 import { useSession } from '~/data/session.tsx'
 import { useSpace } from '~/data/space.tsx'
+import { getTeamBillingPlan } from '~/data/teamRest.ts'
 import { paint, round, rung } from '~/theme/theme.ts'
 import { useWorkspace } from '~/workspace/store.ts'
 import { askers, inviteRequest, ROLE_LABEL } from './invite.ts'
+import { inviteEffect, type PlanRead } from './seatEffect.ts'
 import { SettingsRow, SettingsSectionCard, SettingsSelect } from './settingsPrimitives.tsx'
 
 const ROLE_OPTIONS = INVITE_ROLES.map((id) => ({ id, label: ROLE_LABEL[id] }))
@@ -46,6 +51,18 @@ export function InviteSection() {
   const [refusal, setRefusal] = useState<string | null>(null)
   const [sent, setSent] = useState<Invited[]>([])
   const [copied, setCopied] = useState(false)
+  const [planRead, setPlanRead] = useState<PlanRead>({ state: 'loading' })
+  const allowed = mayInvite(held)
+
+  const readPlan = useCallback(() => {
+    getTeamBillingPlan()
+      .then((plan) => setPlanRead({ state: 'read', plan }))
+      .catch((e: unknown) => setPlanRead({ state: 'failed', reason: e instanceof Error ? e.message : String(e) }))
+  }, [])
+
+  useEffect(() => {
+    if (allowed) readPlan()
+  }, [allowed, readPlan])
 
   const name = current?.name ?? 'this space'
   const title = `Add people to ${name}`
@@ -71,7 +88,7 @@ export function InviteSection() {
     )
   }
 
-  if (!mayInvite(held)) {
+  if (!allowed) {
     const who = askers(roster)
     return (
       <SettingsSectionCard title={title}>
@@ -96,6 +113,8 @@ export function InviteSection() {
       const granted = await invite(ask.email, ask.role, ask.workspaceUrl)
       setSent((prev) => [granted, ...prev.filter((s) => s.invited !== granted.invited)])
       setEmail('')
+      // The seat count moved, or did not: read it again rather than assume.
+      readPlan()
     } catch (e) {
       // The server's own words: a Denied carries its message verbatim.
       setRefusal(e instanceof Error ? e.message : String(e))
@@ -103,6 +122,11 @@ export function InviteSection() {
       setBusy(false)
     }
   }
+
+  const asked = inviteRequest(email, role, current.url)
+  const effect = asked.ok
+    ? inviteEffect(planRead, asked.role, sent.some((s) => s.invited === asked.email && s.org === current.org))
+    : null
 
   const link = landingLink(window.location.origin, current.url)
   const copy = () => {
@@ -133,6 +157,34 @@ export function InviteSection() {
             style={{ ...field, minWidth: 180 }}
           />
           <SettingsSelect label="Role" value={role} options={ROLE_OPTIONS} onChange={setRole} />
+        </XStack>
+        {effect ? (
+          <YStack
+            gap={3}
+            px={12}
+            py={9}
+            rounded={8}
+            borderWidth={1}
+            data-testid="invite-effect"
+            style={{ backgroundColor: paint.settingsControl, borderColor: paint.settingsBorder }}
+          >
+            <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
+              {[effect.seats, effect.guests].filter(Boolean).join(' · ')}
+            </SizableText>
+            <SizableText fontSize={12} style={{ color: paint.mute }}>
+              {effect.role}
+            </SizableText>
+            <SizableText fontSize={11} style={{ color: paint.dim }}>
+              {`Plan: ${effect.plan}`}
+            </SizableText>
+            {effect.warning ? (
+              <SizableText fontSize={12} data-testid="invite-effect-warning" style={{ color: paint.alert }}>
+                {effect.warning}
+              </SizableText>
+            ) : null}
+          </YStack>
+        ) : null}
+        <XStack justify="flex-end">
           <Button
             size="sm"
             variant="outline"
