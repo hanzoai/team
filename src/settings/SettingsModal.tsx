@@ -3,6 +3,7 @@ import { Box, Dialog, DialogContent, DialogTitle, Input, SizableText, Text, XSta
 import {
   Bot,
   CalendarClock,
+  CreditCard,
   GitBranch,
   Info,
   Keyboard,
@@ -20,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useSpace } from '~/data/space.tsx'
 import { paint, rung } from '~/theme/theme.ts'
+import { useWidth } from '~/shell/useWidth.ts'
 import { AppearancePanel } from './AppearancePanel.tsx'
 import { billingUrl, useTeamSettings } from './preferences.ts'
 import { getTauriInvoke, KbdBadge } from './settingsPrimitives.tsx'
@@ -200,15 +202,6 @@ const NAV_GROUPS: readonly SettingsGroupHeading[] = [
 /** Below this width the navigation shrinks to its icons, so a phone keeps room for the panel. */
 const COMPACT = 640
 
-const useCompact = () => {
-  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth < COMPACT)
-  useEffect(() => {
-    const fit = () => setCompact(window.innerWidth < COMPACT)
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [])
-  return compact
-}
 
 export function SettingsModal(props: {
   user?: { name?: string; email?: string; owner?: string } | null
@@ -219,7 +212,8 @@ export function SettingsModal(props: {
   const { updateSettings } = useTeamSettings()
   const [tab, setTab] = useState<CanonicalSettingsTab | null>(activeModalTab)
   const [filter, setFilter] = useState('')
-  const compact = useCompact()
+  const [dialogWidth, onDialogLayout] = useWidth()
+  const compact = dialogWidth < COMPACT
   const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -313,7 +307,7 @@ export function SettingsModal(props: {
       >
         <DialogTitle display="none">{t('Settings')}</DialogTitle>
 
-        <XStack flex={1} minH={0} width="100%">
+        <XStack flex={1} minH={0} width="100%" onLayout={onDialogLayout}>
           {/* Left 232px Grouped Navigation Rail (matches Hanzo Dev SettingsSidebarNav) */}
           <YStack
             width={compact ? 48 : 232}
@@ -452,8 +446,7 @@ export function SettingsModal(props: {
 
             {/* Bottom hanzo.id Identity & Billing Footer */}
             <XStack
-              display={compact ? 'none' : 'flex'}
-              px={12}
+              px={compact ? 4 : 12}
               py={9}
               items="center"
               justify="space-between"
@@ -461,7 +454,7 @@ export function SettingsModal(props: {
               borderTopWidth={1}
               style={{ borderColor: paint.settingsBorder }}
             >
-              <YStack flex={1} minW={0}>
+              <YStack flex={1} minW={0} display={compact ? 'none' : 'flex'}>
                 <Text fontSize={11.5} fontWeight="600" numberOfLines={1} style={{ color: paint.ink }}>
                   {userName}
                 </Text>
@@ -470,7 +463,7 @@ export function SettingsModal(props: {
                 </Text>
               </YStack>
               <Box
-                render={<a href={orgPayHref} target="_blank" rel="noopener noreferrer" />}
+                render={<a href={orgPayHref} target="_blank" rel="noopener noreferrer" aria-label="Billing" data-testid="settings-billing-link" />}
                 px={7}
                 py={3}
                 rounded={5}
@@ -480,9 +473,13 @@ export function SettingsModal(props: {
                   backgroundColor: paint.settingsCard,
                 }}
               >
-                <Text fontSize={10.5} fontWeight="600" style={{ color: paint.mute }}>
-                  Billing
-                </Text>
+                {compact ? (
+                  <CreditCard size={14} color={paint.mute} />
+                ) : (
+                  <Text fontSize={10.5} fontWeight="600" style={{ color: paint.mute }}>
+                    Billing
+                  </Text>
+                )}
               </Box>
             </XStack>
           </YStack>

@@ -27,6 +27,7 @@ import { RightPane } from './RightPane.tsx'
 import { surfaceAt } from './surfaces.ts'
 import { matchTeamShortcut, TEAM_SHORTCUTS } from './unified.ts'
 import { UnifiedSidebar } from './UnifiedSidebar.tsx'
+import { useWidth } from './useWidth.ts'
 
 export type ShellProps = {
   nav?: ReactNode
@@ -52,9 +53,7 @@ export const Shell = ({ children }: ShellProps) => {
 
   const sidebarW = sidebarWidthPxFor(settings.sidebarWidth)
 
-  const [width, setWidth] = useState(() =>
-    typeof window === 'undefined' ? 1440 : window.innerWidth,
-  )
+  const [width, onLayout] = useWidth()
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage.getItem('hanzo.team.sidebar.collapsed') === 'true'
@@ -181,9 +180,7 @@ export const Shell = ({ children }: ShellProps) => {
       <XStack
         flex={1}
         minH={0}
-        onLayout={(e: { nativeEvent: { layout: { width: number } } }) =>
-          setWidth(e.nativeEvent.layout.width)
-        }
+        onLayout={onLayout}
       >
         {/* Col 1: 56px Guild Rail */}
         <Rail
