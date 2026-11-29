@@ -15,6 +15,7 @@ import { caps, gap, paint, round, rung } from '~/theme/theme.ts'
 import { NEW } from './board/Board.tsx'
 import { Count } from './board/Count.tsx'
 import { columns, move } from './board/move.ts'
+import { glance } from './board/glance.ts'
 import { People } from './board/People.tsx'
 import { Ring } from './board/Ring.tsx'
 import { dot, tone } from './board/tone.ts'
@@ -158,8 +159,7 @@ export const IssueList = ({
             {/* Rows */}
             {column.issues.map((issue, idx) => {
               const chips = issue.priority ? [cap(issue.priority), ...issue.labels] : issue.labels
-              const dueText = formatDueDate(issue.dueDate)
-              const overdue = isOverdue(issue.dueDate, issue.status)
+              const g = glance(issue)
               return (
                 <YStack key={issue.id}>
                   {idx > 0 ? <Separator borderColor="$edge" /> : null}
@@ -171,6 +171,8 @@ export const IssueList = ({
                     flexWrap="wrap"
                     cursor={onOpen ? 'pointer' : 'default'}
                     hoverStyle={{ background: '$hover' }}
+                    data-slot="issue-row"
+                    data-issue={issue.id}
                     onPress={() => onOpen?.(issue)}
                   >
                     {/* Clickable status dot to cycle status */}
@@ -178,7 +180,7 @@ export const IssueList = ({
                       {...press((e?: { stopPropagation?: () => void }) => {
                         e?.stopPropagation?.()
                         advance(issue)
-                      }, `Advance ${issue.key} status`)}
+                      }, `Advance ${issue.key} status (${g.status})`)}
                       width={20}
                       height={20}
                       rounded={9999}
@@ -220,13 +222,20 @@ export const IssueList = ({
 
                     {/* Chips */}
                     <XStack gap={gap.tight} items="center" flexWrap="wrap">
-                      {dueText ? (
-                        <XStack px={7} height={18} rounded={9999} bg="$panel" borderWidth={1} borderColor="$edge" items="center">
-                          <SizableText fontSize={rung.chip} fontWeight={overdue ? '700' : '500'} style={{ color: overdue ? paint.alert : paint.mute }}>
-                            {dueText}
-                          </SizableText>
-                        </XStack>
-                      ) : null}
+                      <XStack
+                        px={7}
+                        height={18}
+                        rounded={9999}
+                        bg="$panel"
+                        borderWidth={1}
+                        borderColor="$edge"
+                        items="center"
+                      >
+                        <SizableText fontSize={rung.chip} fontWeight={g.overdue ? '700' : '500'} style={{ color: g.overdue ? paint.alert : paint.mute }}>
+                          {g.overdue ? <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.alert }} $md={{ display: 'none' }}>{'Overdue · '}</SizableText> : null}
+                          {g.date}
+                        </SizableText>
+                      </XStack>
                       {chips.map((label) => {
                         const { background, color } = tone(label, issue.priority)
                         return (
@@ -272,14 +281,12 @@ export const IssueList = ({
                       <Count glyph={<MessageSquare size={12} color="$dim" />} n={issue.replies} label="replies" />
                     </XStack>
 
-                    {/* People */}
-                    <XStack items="center" gap={6} justify="flex-end" shrink={0}>
+                    {/* People: bounded by the row, so a long name wraps or ellipsises, never clips */}
+                    <XStack items="center" gap={6} justify="flex-end" shrink={1} minW={0} maxW="100%">
                       <People people={issue.people} size={24} show={3} />
-                      {issue.people[0]?.name ? (
-                        <SizableText fontSize={rung.chip} color="$soft" numberOfLines={1} maxW={96}>
-                          {issue.people[0].bot ? `@${issue.people[0].name}` : issue.people[0].name}
-                        </SizableText>
-                      ) : null}
+                      <SizableText data-slot="row-owner" fontSize={rung.chip} color={g.assigned ? '$soft' : '$dim'} numberOfLines={2} minW={0} shrink={1} $md={{ maxW: 96 }}>
+                        {g.owner}
+                      </SizableText>
                     </XStack>
                   </XStack>
                 </YStack>

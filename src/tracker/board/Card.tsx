@@ -2,13 +2,14 @@ import type { DragEvent } from 'react'
 import { Badge, Image, Separator, SizableText, XStack, YStack } from '@hanzo/ui'
 import { Bot, Calendar, CheckCircle2, FileCheck2, MessageSquare, Paperclip, ShieldAlert } from '@hanzogui/lucide-icons-2'
 import { approvalLabel, parseHandoff } from '../../handoff/handoff.ts'
-import { formatDueDate, isOverdue, parseChatSource } from '../source.ts'
+import { parseChatSource } from '../source.ts'
 import { Count } from './Count.tsx'
+import { glance } from './glance.ts'
 import { People } from './People.tsx'
 import { Ring } from './Ring.tsx'
 import type { Issue } from './model.ts'
 import { gap, paint, round, rung, state } from '../../theme/theme.ts'
-import { tone } from './tone.ts'
+import { dot, tone } from './tone.ts'
 
 /**
  * One issue.
@@ -38,9 +39,7 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
   const { handoff, body } = parseHandoff(issue.description)
   const { source: chatSource } = parseChatSource(body)
   const ownerBot = handoff?.owner.kind === 'bot' || issue.people[0]?.bot === true
-  const ownerName = issue.people[0]?.name || (handoff ? handoff.owner.name : '')
-  const dueText = formatDueDate(issue.dueDate)
-  const overdue = isOverdue(issue.dueDate, issue.status)
+  const g = glance(issue, handoff ? { name: handoff.owner.name, bot: handoff.owner.kind === 'bot' } : undefined)
   const sourceLabel = chatSource?.roomName || handoff?.sourceRoomName
 
   return (
@@ -56,7 +55,7 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
       hoverStyle={{ background: paint.hover }}
       role="article"
       tabIndex={0}
-      aria-label={`${issue.key} ${issue.title}`}
+      aria-label={g.summary}
       onPress={() => onOpen?.(issue)}
       {...lift(drag)}
     >
@@ -139,32 +138,47 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
           </XStack>
         ) : null}
 
-        {issue.done !== undefined || issue.origin || dueText || sourceLabel ? (
-          <XStack items="center" gap="$3" mt="$2" flexWrap="wrap">
-            {issue.done !== undefined ? (
-              <XStack items="center" gap={4}>
-                <Ring done={issue.done} />
-                <SizableText fontSize={rung.body} color="$soft">
-                  {Math.round(issue.done * 100)}%
-                </SizableText>
-              </XStack>
-            ) : null}
-            {dueText ? (
-              <XStack items="center" gap={4} px={6} py={1} rounded={round.field} bg="$panel" borderWidth={1} borderColor="$edge">
-                <Calendar size={11} color={overdue ? paint.alert : paint.dim} />
-                <SizableText fontSize={rung.chip} fontWeight={overdue ? '700' : '500'} style={{ color: overdue ? paint.alert : paint.mute }}>
-                  {dueText}
-                </SizableText>
-              </XStack>
-            ) : null}
-            {sourceLabel ? (
-              <SizableText fontSize={rung.chip} color="$dim" numberOfLines={1}>
-                {`From ${sourceLabel}`}
-              </SizableText>
-            ) : null}
-            {issue.origin ? <Origin name={issue.origin.name} mark={issue.origin.mark} /> : null}
+        <XStack items="center" gap="$3" mt="$2" flexWrap="wrap">
+          <XStack data-slot="issue-status" items="center" gap={4} $md={{ display: 'none' }}>
+            <YStack width={8} height={8} rounded={9999} style={{ backgroundColor: dot[issue.status] }} />
+            <SizableText fontSize={rung.chip} fontWeight="600" color="$soft">
+              {g.status}
+            </SizableText>
           </XStack>
-        ) : null}
+          {issue.done !== undefined ? (
+            <XStack items="center" gap={4}>
+              <Ring done={issue.done} />
+              <SizableText fontSize={rung.body} color="$soft">
+                {Math.round(issue.done * 100)}%
+              </SizableText>
+            </XStack>
+          ) : null}
+          <XStack
+            data-slot="issue-due"
+            items="center"
+            gap={4}
+            px={6}
+            py={1}
+            rounded={round.field}
+            bg="$panel"
+            borderWidth={1}
+            borderColor="$edge"
+          >
+            <Calendar size={11} color={g.overdue ? paint.alert : paint.dim} />
+            <SizableText fontSize={rung.chip} fontWeight={g.overdue ? '700' : '500'} style={{ color: g.overdue ? paint.alert : paint.mute }}>
+              {/* The word where the column header may be out of view; from $md
+                  colour and weight carry it, and the card's name says it. */}
+              {g.overdue ? <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.alert }} $md={{ display: 'none' }}>{'Overdue · '}</SizableText> : null}
+              {g.date}
+            </SizableText>
+          </XStack>
+          {sourceLabel ? (
+            <SizableText fontSize={rung.chip} color="$dim" numberOfLines={1}>
+              {`From ${sourceLabel}`}
+            </SizableText>
+          ) : null}
+          {issue.origin ? <Origin name={issue.origin.name} mark={issue.origin.mark} /> : null}
+        </XStack>
       </YStack>
 
       <Separator style={{ borderColor: paint.rule }} />
@@ -172,11 +186,11 @@ export const Card = ({ issue, dragging, onOpen, ...drag }: {
       <XStack height={FOOT} px={PAD} items="center" justify="space-between" gap={8}>
         <XStack items="center" gap={6} flex={1} minW={0}>
           <People people={issue.people} />
-          {ownerName ? (
-            <SizableText fontSize={rung.chip} color="$soft" numberOfLines={1} flex={1} minW={0}>
-              {ownerBot ? `@${ownerName.replace(/^@/, '')}` : ownerName}
-            </SizableText>
-          ) : null}
+          {/* Two lines: a long name wraps inside the footer's fixed height
+              instead of losing its surname to an ellipsis on a narrow card. */}
+          <SizableText data-slot="issue-owner" fontSize={rung.chip} color={g.assigned ? '$soft' : '$dim'} numberOfLines={2} flex={1} minW={0}>
+            {g.owner}
+          </SizableText>
         </XStack>
         <XStack items="center" gap="$3" shrink={0}>
           <Count glyph={<Paperclip size={12} color="$dim" />} n={issue.files} label="attachments" />
