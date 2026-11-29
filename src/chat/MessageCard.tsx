@@ -23,8 +23,9 @@ import {
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
-import { decodeMentionsForDisplay, mentionHref } from '~/data/teamRest.ts'
-import { handoffNextAction } from '~/handoff/handoff.ts'
+import { decodeMentionsForDisplay } from '~/data/teamRest.ts'
+import { mentionHref } from '~/workspace/mappers.ts'
+import { handoffNextAction, handoffWaitingOn } from '~/handoff/handoff.ts'
 import { useHandoffs } from '~/handoff/store.ts'
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
@@ -202,7 +203,7 @@ export function MessageCard({
   const execTasks = useExecutableTasks()
   const handoffs = useHandoffs()
   const openMention = (handle: string) => {
-    const to = mentionHref(handle, roster)
+    const to = mentionHref(handle, roster, currentUser?.accountId || currentUser?.id)
     return to ? () => navigate(to) : undefined
   }
   const displayBody = decodeMentionsForDisplay(message.body, roster)
@@ -371,8 +372,9 @@ export function MessageCard({
                 style={{ backgroundColor: paint.card, borderColor: paint.border }}
                 data-testid="inline-exec-checkbox"
               >
-                <XStack items="center" justify="space-between" gap={8}>
-                  <XStack items="center" gap={8} flex={1} minW={0}>
+                {/* Wraps on a narrow screen, so the run id never squeezes the title out. */}
+                <XStack items="center" justify="space-between" gap={8} flexWrap="wrap">
+                  <XStack items="center" gap={8} flex={1} minW={180}>
                     <YStack
                       {...press(() => {
                         toggleExecutableTaskDone({
@@ -412,6 +414,7 @@ export function MessageCard({
                       </SizableText>
                     </XStack>
                     <SizableText
+                      data-testid="exec-task-title"
                       fontSize={12.5}
                       flex={1}
                       numberOfLines={1}
@@ -476,7 +479,7 @@ export function MessageCard({
                 </XStack>
                 {handoff ? (
                   <SizableText data-testid="exec-task-handoff" fontSize={11.5} style={{ color: paint.dim }}>
-                    {`Owner ${handoff.meta.owner.kind === 'bot' ? `@${handoff.meta.owner.name}` : handoff.meta.owner.name} · Next action: ${handoffNextAction(handoff.meta)}`}
+                    {`${handoffWaitingOn(handoff.meta)} · Next action: ${handoffNextAction(handoff.meta)}`}
                   </SizableText>
                 ) : null}
                 {stored?.error ? (

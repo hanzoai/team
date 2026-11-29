@@ -8,11 +8,9 @@
  */
 import { ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import { Archive, Check, CheckCheck, Inbox as InboxIcon } from '@hanzogui/lucide-icons-2'
-import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
-import { usePendingApprovals } from '~/handoff/store.ts'
-import { ApprovalCard } from '~/inbox/ApprovalCard.tsx'
+import { PendingApprovals, usePendingCount } from '~/inbox/Pending.tsx'
 
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
@@ -25,13 +23,23 @@ import {
 } from '~/workspace/store.ts'
 
 type FilterTab = 'all' | 'mention' | 'dm' | 'reply' | 'approvals'
+const TABS: readonly FilterTab[] = ['all', 'mention', 'dm', 'reply', 'approvals']
+
+/** The tab a URL names (`?view=`), so a link, Back and a reload all land on it. */
+const tabOf = (view: string | null): FilterTab => TABS.find((t) => t === view) ?? 'all'
 
 export function InboxWorkspace() {
   const navigate = useNavigate()
   const { attention, inboxUnread, roster, hydrating } = useWorkspace()
-  const [searchParams] = useSearchParams()
-  const [filter, setFilter] = useState<FilterTab>(searchParams.get('view') === 'approvals' ? 'approvals' : 'all')
-  const approvals = usePendingApprovals()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filter = tabOf(searchParams.get('view'))
+  const setFilter = (tab: FilterTab) => {
+    const next = new URLSearchParams(searchParams)
+    if (tab === 'all') next.delete('view')
+    else next.set('view', tab)
+    setSearchParams(next)
+  }
+  const pendingCount = usePendingCount()
 
   const mentionItems = attention.filter((a) => a.reason === 'mention')
   const dmItems = attention.filter((a) => a.reason === 'dm')
@@ -74,7 +82,7 @@ export function InboxWorkspace() {
               { id: 'mention', label: `Mentions (${mentionItems.length})` },
               { id: 'dm', label: `Direct (${dmItems.length})` },
               { id: 'reply', label: `Replies (${replyItems.length})` },
-              { id: 'approvals', label: `Approvals (${approvals.length})` },
+              { id: 'approvals', label: pendingCount === undefined ? 'Approvals' : `Approvals (${pendingCount})` },
             ] as const
           ).map((t) => {
             const active = filter === t.id
@@ -123,18 +131,7 @@ export function InboxWorkspace() {
       <ScrollArea flex={1} minH={0}>
         <YStack p={24} gap={12} maxW={780}>
           {filter === 'approvals' ? (
-            approvals.length === 0 ? (
-              <YStack p={24} rounded={14} borderWidth={1} gap={6} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
-                <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
-                  No approvals waiting
-                </SizableText>
-                <SizableText fontSize={12.5} style={{ color: paint.dim }}>
-                  Work handed off with approval required lands here once its deliverable is submitted.
-                </SizableText>
-              </YStack>
-            ) : (
-              approvals.map((rec) => <ApprovalCard key={rec.id} record={rec} />)
-            )
+            <PendingApprovals testId="inbox-approvals" />
           ) : hydrating && visible.length === 0 ? (
             <YStack p={20} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
               <SizableText fontSize={13} style={{ color: paint.dim }}>

@@ -21,9 +21,20 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { bareAccount } from '~/data/model.ts'
 import { decodeMentionsForDisplay } from '~/data/teamRest.ts'
-import { formatHandoff, handoffLabels, handoffNextAction } from '~/handoff/handoff.ts'
-import { HandoffNotPosted, retryHandoffPost, sendHandoff } from '~/handoff/send.ts'
-import { useRoomHandoffs } from '~/handoff/store.ts'
+import { handoffSource } from '~/board.ts'
+import { useSession } from '~/data/session.tsx'
+import { useSpace } from '~/data/space.tsx'
+import { issues as readIssues } from '~/data/tracker.ts'
+import {
+  formatHandoff,
+  handoffLabels,
+  handoffNextAction,
+  handoffOriginHref,
+  handoffWaitingOn,
+  type HandoffRecord,
+} from '~/handoff/handoff.ts'
+import { HandoffNotPosted, sendHandoff } from '~/handoff/send.ts'
+import { resendHandoffPost, useRoomHandoffs } from '~/handoff/store.ts'
 import { useBoard, useCrew, useProjects } from '~/serve.tsx'
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
@@ -37,7 +48,6 @@ import {
   loadRoomMessages,
   openDmWithMember,
   openThreadPane,
-  sendWorkspaceMessage,
   setActiveRoomId,
   toggleRosterPane,
   useWorkspace,
@@ -48,6 +58,7 @@ import type { ChatSource } from '~/tracker/source.ts'
 import { isBot } from './bots.ts'
 import { HandoffModal, type HandoffSubmit } from './HandoffModal.tsx'
 import { MessageCard } from './MessageCard.tsx'
+import { NotSent, postHandoffMessage as postToRoom } from './NotSent.tsx'
 import { PowerComposer } from './PowerComposer.tsx'
 
 function resolveMember(roster: readonly RosterMember[], authorId: string): RosterMember {
@@ -103,7 +114,10 @@ export function EngineeringStage() {
   const focusId = threadAsked ?? searchParams.get('msg') ?? undefined
 
   // Filing an issue from this room: the real board, with the room (and message) as its source.
-  const board = useBoard()
+  // The one way to pick the board a handoff or task is filed on.
+  const { guest } = useSession()
+  const { plane } = useSpace()
+  const board = handoffSource(useBoard(), guest)
   const crew = useCrew()
   const allProjects = useProjects().data
   const projectChoices = useMemo(
@@ -118,7 +132,8 @@ export function EngineeringStage() {
   const [headerWidth, onHeaderLayout] = useWidth()
   const compactHeader = headerWidth < COMPACT_HEADER
   const [issueDraft, setIssueDraft] = useState<{ title: string; description: string; source: ChatSource } | null>(null)
-  const [unposted, setUnposted] = useState<HandoffNotPosted | null>(null)
+  // The handoff this dialog filed whose message did not post: Send again posts it.
+  const [unposted, setUnposted] = useState<HandoffRecord | null>(null)
   const [handoffDraft, setHandoffDraft] = useState<{ text: string; messageId?: string; ownerId?: string } | null>(null)
 
   const isDmShortcut = Boolean(id && (id.startsWith('with-') || id.startsWith('dm-')))
@@ -146,6 +161,8 @@ export function EngineeringStage() {
     channels[0] ??
     null
   const roomHandoffs = useRoomHandoffs(room?.id)
+  // What is still open: an approved (finished) handoff has nothing left to say here.
+  const openHandoffs = roomHandoffs.filter((h) => h.meta.approvalState !== 'approved')
 
   // Track active room & load its real messages from `/v1/team/channels/:id/messages`
   useEffect(() => {
@@ -157,11 +174,20 @@ export function EngineeringStage() {
   }, [room?.id])
 
   const focusLoaded = Boolean(focusId && room && messages.some((m) => m.roomId === room.id && m.id === focusId))
+  // The room's page has been read (`false`, not merely not started).
+  const roomRead = Boolean(room && loadingRooms[room.id] === false)
+  // A link to a message this page does not hold says so, rather than landing nowhere.
+  const focusMissing = Boolean(focusId && roomRead && !focusLoaded)
   useEffect(() => {
     if (!focusLoaded || !room) return
     document.querySelector(`[data-testid="message-row-${CSS.escape(focusId!)}"]`)?.scrollIntoView({ block: 'center' })
-    if (threadAsked) openThreadPane(room.id, threadAsked)
-  }, [focusLoaded, focusId, threadAsked, room?.id])
+  }, [focusLoaded, focusId, room?.id])
+  // A thread link opens its thread once the room is read, whether or not the
+  // message it answers is in the loaded page (the thread pane says which).
+  useEffect(() => {
+    if (!threadAsked || !room || !roomRead) return
+    openThreadPane(room.id, threadAsked)
+  }, [threadAsked, room?.id, roomRead])
 
   if (hydrating && channels.length === 0) {
     return (
@@ -288,12 +314,17 @@ export function EngineeringStage() {
 
   // Hand off from this room: the one shared sequence (send.ts), filed on the board
   // when a project is chosen so the record links to the issue it created.
-  const postToRoom = async (roomId: string, text: string) => Boolean(await sendWorkspaceMessage(roomId, text))
+  /** The real key of an issue just filed (`ENG-8`), read back from the board. */
+  const keyOf = async (projectId: string, identifier: string, issueId: string): Promise<string | undefined> => {
+    if (!plane) return undefined
+    const made = (await readIssues(plane, projectId)).find((i) => i._id === issueId)
+    return made ? `${identifier}-${made.number}` : undefined
+  }
   const submitHandoff = async (payload: HandoffSubmit) => {
     // The issue was filed and recorded but its message did not post: Send again
     // posts that message, and files nothing a second time.
     if (unposted) {
-      await retryHandoffPost(unposted, postToRoom)
+      await resendHandoffPost(unposted, postToRoom)
       setUnposted(null)
       return
     }
@@ -309,26 +340,26 @@ export function EngineeringStage() {
           approvalRequired: payload.approvalRequired,
           nextAction: payload.nextAction,
           room: { id: room.id, name: roomLabel },
-          issueKey: project?.identifier,
           ...(handoffDraft?.messageId ? { sourceMessageId: handoffDraft.messageId } : {}),
         },
         postToRoom,
         {
           track:
             add && project
-              ? async (meta) => ({
-                  issueId: await add('progress', payload.title, {
+              ? async (meta) => {
+                  const issueId = await add('progress', payload.title, {
                     description: formatHandoff(payload.brief, meta),
                     assigneeId: payload.owner.id,
                     labels: handoffLabels([], meta.approvalState, false),
                     project: project.id,
-                  }),
-                })
+                  })
+                  return { issueId, issueKey: await keyOf(project.id, project.identifier, issueId) }
+                }
               : undefined,
         },
       )
     } catch (e) {
-      if (e instanceof HandoffNotPosted) setUnposted(e)
+      if (e instanceof HandoffNotPosted) setUnposted(e.record)
       throw e
     }
   }
@@ -419,7 +450,7 @@ export function EngineeringStage() {
       </XStack>
 
       {/* Work handed off from this room: who owns it now and what happens next */}
-      {roomHandoffs.length > 0 ? (
+      {openHandoffs.length > 0 ? (
         <YStack
           data-testid="room-handoff-strip"
           px={16}
@@ -428,25 +459,37 @@ export function EngineeringStage() {
           borderBottomWidth={1}
           style={{ backgroundColor: paint.card, borderBottomColor: paint.rule }}
         >
-          {roomHandoffs.slice(0, 3).map((h) => (
-            <XStack
-              key={h.id}
-              {...press(() => navigate('/inbox?view=approvals'), `Review handoff ${h.title}`)}
-              items="center"
-              gap={6}
-              py={2}
-              hoverStyle={{ background: paint.hover }}
-              focusVisibleStyle={ring}
-            >
-              <Send size={11} color={paint.mute} />
-              <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }} numberOfLines={1} shrink={0}>
-                {`${h.meta.owner.kind === 'bot' ? `@${h.meta.owner.name}` : h.meta.owner.name} · ${h.title}`}
-              </SizableText>
-              <SizableText fontSize={12} style={{ color: paint.dim }} numberOfLines={1} flex={1}>
-                {`Next action: ${handoffNextAction(h.meta)}`}
-              </SizableText>
-            </XStack>
-          ))}
+          {openHandoffs.slice(0, 3).map((h) => {
+            const to = h.meta.approvalState === 'pending' ? '/inbox?view=approvals' : (handoffOriginHref(h) ?? '/inbox?view=approvals')
+            return (
+              <XStack key={h.id} items="flex-start" gap={8} py={2} flexWrap="wrap" data-testid={`room-handoff-${h.id}`}>
+                <XStack
+                  {...press(() => navigate(to), `Review handoff ${h.title}`)}
+                  flex={1}
+                  minW={240}
+                  items="flex-start"
+                  gap={6}
+                  rounded={4}
+                  hoverStyle={{ background: paint.hover }}
+                  focusVisibleStyle={ring}
+                >
+                  <YStack pt={3}>
+                    <Send size={11} color={paint.mute} />
+                  </YStack>
+                  {/* Two lines, so the next action is never squeezed off a narrow screen. */}
+                  <YStack flex={1} minW={0}>
+                    <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }} numberOfLines={1}>
+                      {`${handoffWaitingOn(h.meta)} · ${h.title}`}
+                    </SizableText>
+                    <SizableText fontSize={12} style={{ color: paint.dim }} numberOfLines={2}>
+                      {`Next action: ${handoffNextAction(h.meta)}`}
+                    </SizableText>
+                  </YStack>
+                </XStack>
+                {h.notPosted ? <NotSent record={h} /> : null}
+              </XStack>
+            )
+          })}
         </YStack>
       ) : null}
 
@@ -538,6 +581,14 @@ export function EngineeringStage() {
             </XStack>
           ) : null}
 
+          {focusMissing ? (
+            <XStack px={18} py={8} data-testid="focus-not-loaded" role="status">
+              <SizableText fontSize={12.5} style={{ color: paint.dim }}>
+                This message is older than what's loaded here.
+              </SizableText>
+            </XStack>
+          ) : null}
+
           {loadingRoom && roomMessages.length === 0 ? (
             <YStack px={18} py={20}>
               <SizableText fontSize={13} style={{ color: paint.dim }}>
@@ -602,6 +653,7 @@ export function EngineeringStage() {
           defaultApprovalRequired={chat.approvalMode !== 'auto'}
           projects={board?.add ? projectChoices : []}
           roomLabel={roomLabel}
+          resend={unposted !== null}
           onSubmit={submitHandoff}
           onClose={() => {
             setHandoffDraft(null)

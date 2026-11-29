@@ -49,7 +49,7 @@ function resolveAuthor(roster: readonly RosterMember[], authorId: string): Roste
 export function RightPane({ full = false }: { full?: boolean } = {}) {
   const { pathname } = useLocation()
   // `?thread=<parent>&msg=<reply>` names one reply in the open thread.
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const focusReply = searchParams.get('thread') ? searchParams.get('msg') : null
   const navigate = useNavigate()
   const { rightPaneMode, activeThread, channels, messages, roster, currentUser, hydrating } = useWorkspace()
@@ -68,9 +68,9 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
   const parentMsg = showThread
     ? messages.find((m) => m.id === activeThread.messageId) ?? null
     : null
-  const threadRoom = parentMsg
-    ? channels.find((c) => c.id === parentMsg.roomId) ?? null
-    : null
+  const threadRoomId = parentMsg?.roomId ?? activeThread?.roomId
+  const threadRoom = showThread && threadRoomId ? channels.find((c) => c.id === threadRoomId) ?? null : null
+  const threadReplies = parentMsg?.replies ?? (showThread ? activeThread.replies : undefined)
 
   const openChatWith = async (member: RosterMember) => {
     const myBare = bareAccount(currentUser?.accountId || currentUser?.id || '')
@@ -83,17 +83,18 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
     else if (hasAccount(member)) navigate(`/chat/with-${member.id}`)
   }
 
-  if (showThread && parentMsg) {
-    const parentAuthor = resolveAuthor(roster, parentMsg.authorId)
+  if (showThread && threadRoomId && threadReplies) {
+    const replies = threadReplies
+    const parentAuthor = parentMsg ? resolveAuthor(roster, parentMsg.authorId) : null
     const roomLabel = threadRoom ? (threadRoom.kind === 'dm' ? threadRoom.name : `#${threadRoom.name}`) : 'Channel'
-    const totalReplies = Math.max(parentMsg.replyCount, parentMsg.replies.length)
+    const totalReplies = parentMsg ? Math.max(parentMsg.replyCount, replies.length) : replies.length
 
     const submitReply = async () => {
       const clean = replyText.trim()
       if (!clean || sending) return
       setSending(true)
       try {
-        await sendThreadReply(parentMsg.roomId, parentMsg.id, clean, alsoToChannel)
+        await sendThreadReply(threadRoomId, activeThread.messageId, clean, alsoToChannel)
         setReplyText('')
       } finally {
         setSending(false)
@@ -132,7 +133,16 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
             </SizableText>
           </XStack>
           <XStack
-            {...press(closeThreadPane, 'Close thread')}
+            {...press(() => {
+              closeThreadPane()
+              // The link that opened it is spent: a stale ?thread would reopen it.
+              if (searchParams.has('thread') || searchParams.has('msg')) {
+                const next = new URLSearchParams(searchParams)
+                next.delete('thread')
+                next.delete('msg')
+                setSearchParams(next, { replace: true })
+              }
+            }, 'Close thread')}
             width={24}
             height={24}
             rounded={6}
@@ -149,7 +159,12 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
         {/* Thread Parent + Replies Stream */}
         <ScrollArea flex={1} minH={0}>
           <YStack p={12} gap={12}>
-            {/* Parent Message */}
+            {/* Parent Message (or why it is not here) */}
+            {!parentMsg || !parentAuthor ? (
+              <SizableText data-testid="thread-parent-not-loaded" fontSize={12} style={{ color: paint.dim }}>
+                The message this thread answers is older than what's loaded in the room.
+              </SizableText>
+            ) : (
             <YStack
               p={10}
               rounded={9}
@@ -170,6 +185,7 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
                 {parentMsg.body.split('```')[0]?.trim() || parentMsg.body}
               </SizableText>
             </YStack>
+            )}
 
             {/* Replies Divider */}
             <XStack items="center" gap={8}>
@@ -180,13 +196,13 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
             </XStack>
 
             {/* Thread Replies */}
-            {parentMsg.replies.length === 0 ? (
+            {replies.length === 0 ? (
               <SizableText fontSize={12} style={{ color: paint.dim }}>
                 No replies yet — start the thread below.
               </SizableText>
             ) : (
               <YStack gap={10}>
-                {parentMsg.replies.map((rep) => {
+                {replies.map((rep) => {
                   const repAuthor = resolveAuthor(roster, rep.authorId)
                   return (
                     <XStack

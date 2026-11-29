@@ -20,7 +20,8 @@ import {
 } from '@hanzogui/lucide-icons-2'
 
 import { useSession } from '~/data/session.tsx'
-import { approvalLabel, handoffNextAction, type HandoffRecord } from '~/handoff/handoff.ts'
+import { NotSent } from '~/chat/NotSent.tsx'
+import { approvalLabel, handoffNextAction, handoffWaitingOn, type HandoffRecord } from '~/handoff/handoff.ts'
 import {
   approveHandoffRecord,
   requestHandoffChanges,
@@ -220,10 +221,14 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
         ) : null}
       </XStack>
 
-      {/* Next action alongside owner */}
+      {/* Who it is waiting on now, and the next action */}
+      <SizableText data-testid="approval-waiting-on" size={rung.chip} fontWeight="600" color={paint.ink}>
+        {handoffWaitingOn(meta)}
+      </SizableText>
       <SizableText data-testid="approval-next-action" size={rung.chip} color={paint.mute}>
         {`Next action: ${handoffNextAction(meta)}`}
       </SizableText>
+      {record.notPosted ? <NotSent record={record} /> : null}
 
       {/* Resulting deliverable */}
       {meta.deliverable ? (

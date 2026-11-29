@@ -71,6 +71,8 @@ export type ComposerModel = 'enso' | 'enso-auto' | 'zen6-coder' | 'zen6-ultra'
 export interface ActiveThreadRef {
   roomId: string
   messageId: string
+  /** The replies, when the message they answer is older than the room's loaded page. */
+  replies?: ChatReplyItem[]
 }
 
 export interface OfficeToast {
@@ -527,11 +529,16 @@ export async function loadThreadReplies(messageId: string): Promise<ChatReplyIte
       createdOn: d.createdOn,
       body: d.text || '',
     }))
+    const loaded = state.messages.some((m) => m.id === messageId)
     emit({
       ...state,
       messages: state.messages.map((m) =>
         m.id === messageId ? { ...m, replies: mapped, replyCount: Math.max(m.replyCount, mapped.length) } : m,
       ),
+      // A thread opened by link on a message not in the loaded page still shows its replies.
+      ...(!loaded && state.activeThread?.messageId === messageId
+        ? { activeThread: { ...state.activeThread, replies: mapped } }
+        : {}),
     })
     return mapped
   } catch {
@@ -642,7 +649,16 @@ function scheduleBotReplyRefresh(roomId: string): void {
   }
 }
 
-export async function sendWorkspaceMessage(roomId: string, rawText: string): Promise<ChatMessageItem | null> {
+/**
+ * Post a message. A refused post stays in the room as a failed bubble with its
+ * own Try again — unless the caller owns the retry (`ownRetry`, as a handoff's
+ * Send again does), when the bubble is dropped so there is one way to re-post.
+ */
+export async function sendWorkspaceMessage(
+  roomId: string,
+  rawText: string,
+  opts: { ownRetry?: boolean } = {},
+): Promise<ChatMessageItem | null> {
   const body = rawText.trim()
   if (!body) return null
   const spaceUuid = state.activeSpaceUuid
@@ -671,9 +687,11 @@ export async function sendWorkspaceMessage(roomId: string, rawText: string): Pro
   if (!spaceUuid) {
     emit({
       ...state,
-      messages: state.messages.map((m) =>
-        m.id === tempId ? { ...m, pending: false, at: 'Not sent', failed: 'No active workspace connected.' } : m,
-      ),
+      messages: opts.ownRetry
+        ? state.messages.filter((m) => m.id !== tempId)
+        : state.messages.map((m) =>
+            m.id === tempId ? { ...m, pending: false, at: 'Not sent', failed: 'No active workspace connected.' } : m,
+          ),
     })
     return null
   }
@@ -694,7 +712,9 @@ export async function sendWorkspaceMessage(roomId: string, rawText: string): Pro
     const msg = err instanceof Error ? err.message : 'Message failed to send'
     emit({
       ...state,
-      messages: state.messages.map((m) => (m.id === tempId ? { ...m, pending: false, at: 'Failed', failed: msg } : m)),
+      messages: opts.ownRetry
+        ? state.messages.filter((m) => m.id !== tempId)
+        : state.messages.map((m) => (m.id === tempId ? { ...m, pending: false, at: 'Failed', failed: msg } : m)),
     })
     return null
   }

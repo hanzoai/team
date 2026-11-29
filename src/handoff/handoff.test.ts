@@ -11,6 +11,7 @@ import {
   handoffChatMessage,
   handoffFromIssue,
   handoffOriginHref,
+  handoffWaitingOn,
   handoffLabels,
   handoffNextAction,
   issueHandoffPatch,
@@ -360,4 +361,12 @@ test('handoffOriginHref opens the issue itself, or the exact chat message it cam
   assert.equal(handoffOriginHref({ meta }), '/chat/ch-1?msg=m-9')
   const { sourceRoomId: _room, ...roomless } = meta
   assert.equal(handoffOriginHref({ meta: roomless }), undefined)
+})
+
+test('handoffWaitingOn names the reviewer once a bot has delivered, not the bot', () => {
+  const meta = createHandoff({ owner: devBot, handedOffBy: 'Alice Engineer', approvalRequired: true, now: 1 })
+  assert.equal(handoffWaitingOn(meta), 'Owner @Dev')
+  const delivered = submitDeliverable(meta, { summary: 'Done', completedBy: '@dev', now: 2 })
+  assert.equal(handoffWaitingOn(delivered), 'Waiting on Alice Engineer · review')
+  assert.equal(handoffWaitingOn(requestChanges(delivered, { reviewedBy: 'Alice Engineer', note: 'More', now: 3 })), 'Waiting on @Dev · revise')
 })

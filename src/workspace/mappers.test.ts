@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { TeamInboxItemDto, TeamMessageDto } from '../data/teamRest.ts'
-import { mapInboxToAttention } from './mappers.ts'
+import { mapInboxToAttention, mentionHref } from './mappers.ts'
 
 const message = (over: Partial<TeamMessageDto>): TeamMessageDto => ({
   id: 'm-1',
@@ -65,4 +65,17 @@ test('a mention title shows @handle, not the raw <@uuid> token', () => {
 
 test('an item naming no record stays in the inbox', () => {
   assert.equal(target({ reason: 'assigned' }), '/inbox')
+})
+
+test('an @mention opens that member, but never an agent with no account, yourself, or nobody', () => {
+  const me = '2d4d67ab-30f1-474e-b81f-f60461852259'
+  const roster = [
+    { id: '1ec93266-92cd-529b-b1ea-393ea25cb45f', handle: 'dev', name: 'dev' },
+    { id: 'agent:agent-qa-9', handle: 'qa', name: 'qa' },
+    { id: me, handle: 'alice', name: 'Alice Engineer' },
+  ]
+  assert.equal(mentionHref('@dev', roster, me), '/chat/with-1ec93266-92cd-529b-b1ea-393ea25cb45f')
+  assert.equal(mentionHref('@qa', roster, me), undefined)
+  assert.equal(mentionHref('@alice', roster, `hanzo:${me}`), undefined)
+  assert.equal(mentionHref('@nobody', roster, me), undefined)
 })

@@ -153,18 +153,12 @@ export const Space = ({ children }: { children: ReactNode }) => {
     async (rows: SpaceRow[]): Promise<{ rows: SpaceRow[]; stranded: boolean }> => {
       const asked = wanted.current
       if (!asked || rows.some((r) => r.url === asked)) return { rows, stranded: false }
-      // Anything unexpected here still lands in the spaces already listed: a
-      // throw would leave the page on "Opening Hanzo Team…" for good.
-      try {
-        const live = await memberships().catch(() => [])
-        if (!unseenOrg(live, rows)) return { rows, stranded: false }
-        const fresh = await renew()
-          .then(() => listSpaces())
-          .catch(() => null)
-        return fresh ? { rows: fresh, stranded: false } : { rows, stranded: true }
-      } catch {
-        return { rows, stranded: true }
-      }
+      const live = await memberships().catch(() => [])
+      if (!unseenOrg(live, rows)) return { rows, stranded: false }
+      const fresh = await renew()
+        .then(() => listSpaces())
+        .catch(() => null)
+      return fresh ? { rows: fresh, stranded: false } : { rows, stranded: true }
     },
     [renew],
   )

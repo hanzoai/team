@@ -12,24 +12,26 @@
  * recorded. A message that does not post with no board write records nothing
  * either. But a message that does not post AFTER the board took the issue is
  * not thrown away: the issue exists and names its owner, so the handoff is
- * recorded, and `HandoffNotPosted` tells the caller only the message is
- * missing; `retryHandoffPost` sends that same message again, filing nothing.
+ * recorded and marked "not posted" in the store (`markNotPosted`, kept across
+ * a reload), and `HandoffNotPosted` tells the caller only the message is
+ * missing. `resendHandoffPost` (store.ts) is the one way to send it again: it
+ * posts that same message once, files nothing, and clears the mark.
  *
- * Filing on a board, as the chat does it:
+ * Filing on a board, as the chat does it: `Source.add` answers the created
+ * issue's id, and the caller reads that issue back for its real key, so the
+ * message and any error name the issue that exists (`ENG-8`, not `ENG`):
  *
- *   sendHandoff({ ...input, issueKey: project.identifier }, post, {
- *     track: async (meta) => ({
- *       issueId: await board.add('progress', input.title, {
+ *   sendHandoff(input, post, {
+ *     track: async (meta) => {
+ *       const issueId = await board.add('progress', input.title, {
  *         description: formatHandoff(input.brief, meta),
  *         assigneeId: input.owner.id,
  *         labels: handoffLabels([], meta.approvalState, false),
  *         project: project.id,
- *       }),
- *     }),
+ *       })
+ *       return { issueId, issueKey: await keyOf(issueId) }
+ *     },
  *   })
- *
- * `Source.add` answers the created issue's id, so the record links to that
- * issue (and the store holds no second, chat-only copy of it).
  */
 import {
   createHandoff,
@@ -39,7 +41,7 @@ import {
   type HandoffOwner,
   type HandoffRecord,
 } from './handoff.ts'
-import { addHandoffRecord } from './store.ts'
+import { addHandoffRecord, markNotPosted } from './store.ts'
 
 export interface HandoffSend {
   /** What is handed off, one line. */
@@ -113,29 +115,19 @@ export async function sendHandoff(
     updatedAt: now,
   }
   addHandoffRecord(record)
-  if (!landed) throw new HandoffNotPosted(record, input.room.id, text, input.owner.name)
+  if (!landed) {
+    markNotPosted(record, { roomId: input.room.id, text })
+    throw new HandoffNotPosted(record, input.owner.name)
+  }
   return record
 }
 
 /** The board took the issue and the handoff is recorded, but its `@owner` message did not post. */
 export class HandoffNotPosted extends Error {
   readonly record: HandoffRecord
-  readonly roomId: string
-  readonly text: string
-  constructor(record: HandoffRecord, roomId: string, text: string, owner: string) {
-    super(`Filed ${record.issueKey ?? 'the issue'} for ${owner}, but the message didn't post. Retry posting.`)
+  constructor(record: HandoffRecord, owner: string) {
+    super(`Filed ${record.issueKey ?? 'the issue'} for ${owner}, but the message didn't post. Send again to post it.`)
     this.name = 'HandoffNotPosted'
     this.record = record
-    this.roomId = roomId
-    this.text = text
   }
-}
-
-/** Post a recorded handoff's message again. Files and records nothing new. */
-export async function retryHandoffPost(
-  missed: HandoffNotPosted,
-  post: (roomId: string, text: string) => Promise<boolean>,
-): Promise<HandoffRecord> {
-  if (!(await post(missed.roomId, missed.text))) throw missed
-  return missed.record
 }

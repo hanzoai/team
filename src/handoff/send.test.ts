@@ -2,8 +2,8 @@ import { deepEqual, equal, rejects } from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { HandoffMeta } from './handoff.ts'
-import { HandoffNotPosted, retryHandoffPost, sendHandoff } from './send.ts'
-import { getHandoffs, resetHandoffStore } from './store.ts'
+import { HandoffNotPosted, sendHandoff } from './send.ts'
+import { getHandoffs, resendHandoffPost, resetHandoffStore } from './store.ts'
 
 const dev = { id: 'u-dev', name: 'dev', kind: 'bot' as const }
 const room = { id: 'dm-dev', name: 'dev' }
@@ -110,13 +110,22 @@ test('a filed issue whose message does not post is still recorded, and the post 
   equal(getHandoffs()[0]?.issueId, 'issue-7')
   // ...and the caller is told only the message is missing, with a way to send it.
   equal(caught instanceof HandoffNotPosted, true)
-  equal((caught as Error).message, "Filed ENG-7 for dev, but the message didn't post. Retry posting.")
+  equal((caught as Error).message, "Filed ENG-7 for dev, but the message didn't post. Send again to post it.")
+  // The record says so until it is sent.
+  equal(getHandoffs()[0]?.notPosted?.text, posts[0])
+  // A refused Send again keeps the mark.
+  await rejects(resendHandoffPost(getHandoffs()[0]!, post), /still didn't post/)
+  equal(Boolean(getHandoffs()[0]?.notPosted), true)
   failing = false
-  await retryHandoffPost(caught as HandoffNotPosted, post)
-  equal(posts.length, 2)
-  equal(posts[1], posts[0])
-  // Retrying does not file or record a second time.
+  // Two presses at once post once.
+  await Promise.all([resendHandoffPost(getHandoffs()[0]!, post), resendHandoffPost(getHandoffs()[0]!, post)])
+  equal(posts.length, 3)
+  equal(posts[2], posts[0])
+  equal(getHandoffs()[0]?.notPosted, undefined)
+  // Sending again does not file or record a second time, and there is nothing left to send.
   equal(getHandoffs().length, 1)
+  await resendHandoffPost(getHandoffs()[0]!, post)
+  equal(posts.length, 3)
 })
 
 test('a message that does not land records nothing', async () => {

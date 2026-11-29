@@ -101,6 +101,24 @@ export const AGENT_ONLY = 'agent:'
 /** Whether a roster row is an account a DM, a mention or a handoff can name. */
 export const hasAccount = (member: { id: string }): boolean => !member.id.startsWith(AGENT_ONLY)
 
+/**
+ * Where a displayed `@handle` opens: a direct conversation with that member.
+ * Undefined for a token that names nobody, an agent with no account (nothing
+ * can be opened with it), or the reader themself (`me`, bare or full id).
+ */
+export function mentionHref(
+  handle: string,
+  roster: readonly { id: string; handle?: string; name: string }[],
+  me?: string,
+): string | undefined {
+  const want = handle.replace(/^@/, '').trim().toLowerCase()
+  if (!want) return undefined
+  const hit = roster.find((m) => (m.handle || m.name).trim().toLowerCase() === want)
+  if (!hit || !hasAccount(hit)) return undefined
+  if (me && bareAccount(hit.id) === bareAccount(me)) return undefined
+  return `/chat/with-${encodeURIComponent(hit.id)}`
+}
+
 /** What a row with no account says in place of a control that cannot work (as on /people). */
 export const NOT_A_MEMBER = 'Not a member yet'
 

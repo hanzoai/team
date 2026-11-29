@@ -199,17 +199,6 @@ export function decodeMentionsForDisplay(
   )
 }
 
-/**
- * Where a displayed `@handle` opens: a direct conversation with that member.
- * Undefined for a token that names nobody on the roster (an email-ish or stale @).
- */
-export function mentionHref(handle: string, roster: readonly MentionTarget[]): string | undefined {
-  const want = handle.replace(/^@/, '').trim().toLowerCase()
-  if (!want) return undefined
-  const hit = roster.find((m) => (m.handle || m.name).trim().toLowerCase() === want)
-  return hit ? `/chat/with-${encodeURIComponent(hit.id)}` : undefined
-}
-
 /** Resolve an avatar blob id returned by `/v1/team/members` into a downloadable image URL. */
 export function teamAvatarUrl(spaceUuid: string, avatar?: string): string | undefined {
   if (!avatar) return undefined

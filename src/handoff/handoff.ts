@@ -49,8 +49,16 @@ export interface HandoffMeta {
   sourceMessageId?: string
 }
 
+/** An `@owner` message the board's issue exists for but that never posted: where, and what. */
+export interface NotPosted {
+  roomId: string
+  text: string
+}
+
 export interface HandoffRecord {
   id: string
+  /** Set while the handoff's message has not posted; Send again clears it. */
+  notPosted?: NotPosted
   issueId?: string
   issueKey?: string
   title: string
@@ -195,6 +203,20 @@ export function handoffNextAction(meta: HandoffMeta): string {
     default:
       return `${actor}: complete work and submit deliverable`
   }
+}
+
+/**
+ * Who the work is waiting on, in one short line: the reviewer once a
+ * deliverable is in and approval is pending (a bot that delivered no longer
+ * holds it), the owner while they are revising, otherwise the owner.
+ */
+export function handoffWaitingOn(meta: HandoffMeta): string {
+  const actor = ownerActor(meta.owner)
+  if (meta.approvalState === 'pending' && meta.deliverable) {
+    return `Waiting on ${meta.handedOffBy.trim() || 'Reviewer'} · review`
+  }
+  if (meta.approvalState === 'changes_requested') return `Waiting on ${actor} · revise`
+  return `Owner ${actor}`
 }
 
 /** Initiate a handoff to a person or `@bot`. */

@@ -71,6 +71,7 @@ export function PowerComposer({
           ? 'High'
           : 'Medium'
   const [text, setText] = useState('')
+  const [refusal, setRefusal] = useState<string | null>(null)
   const [mentionOpen, setMentionOpen] = useState(false)
   const [slashOpen, setSlashOpen] = useState(false)
   const [modelOpen, setModelOpen] = useState(false)
@@ -87,7 +88,13 @@ export function PowerComposer({
       setText('')
       return
     }
-    if (onIssue && clean.startsWith('/issue')) {
+    setRefusal(null)
+    if (/^\/issue\b/.test(clean)) {
+      // A command, never a chat message: with no board it says so and posts nothing.
+      if (!onIssue) {
+        setRefusal('No tracker is connected to this workspace, so /issue cannot file an issue here.')
+        return
+      }
       onIssue(clean.replace(/^\/issue\s*/, '').trim())
       setText('')
       return
@@ -109,6 +116,12 @@ export function PowerComposer({
       width="100%"
       style={{ maxWidth: maxChatWidth, marginInline: settings.chatWidth === 'full' ? 0 : 'auto' }}
     >
+      {refusal ? (
+        <SizableText data-testid="composer-refusal" role="alert" fontSize={11.5} style={{ color: paint.alert }}>
+          {refusal}
+        </SizableText>
+      ) : null}
+
       {execHint ? (
         <XStack
           px={10}
