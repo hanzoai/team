@@ -52,13 +52,17 @@ export type Person = {
   label: string
   email?: string
   avatar?: string
-  /** The home org the access token names (`orgs[0]`): whose plan the billing read answers for. */
-  home?: string
 }
 
 export type Session = {
   standing: Standing
   who: Person | null
+  /**
+   * The home org the access token names (`orgs[0]`, authz `Claims.Home`):
+   * whose plan the billing read answers for. Read from the token itself, so
+   * it does not depend on the userinfo read succeeding.
+   */
+  tenant: string | null
   guest: boolean
   /** Enter local workspace without cloud sign-in (desktop / localhost). */
   enterGuest: () => void
@@ -169,6 +173,7 @@ const GUEST_KEY = 'team.guest'
 export const Session = ({ children }: { children: ReactNode }) => {
   const [standing, setStanding] = useState<Standing>('unknown')
   const [who, setWho] = useState<Person | null>(null)
+  const [tenant, setTenant] = useState<string | null>(null)
   const [guest, setGuest] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage.getItem(GUEST_KEY) === '1'
@@ -233,9 +238,10 @@ export const Session = ({ children }: { children: ReactNode }) => {
   }, [drop])
 
   const adopt = useCallback(async () => {
+    setTenant(homeOrg(iam().getAccessToken()))
     try {
       const user = await iam().getUser()
-      setWho(user ? { ...person(user), home: homeOrg(iam().getAccessToken()) ?? undefined } : null)
+      setWho(user ? person(user) : null)
       setStanding('in')
       invalidate()
     } catch (e: unknown) {
@@ -481,8 +487,8 @@ export const Session = ({ children }: { children: ReactNode }) => {
   }, [])
 
   const value = useMemo<Session>(
-    () => ({ standing, who, guest, enterGuest, depart, request, leave, land, renew }),
-    [standing, who, guest, enterGuest, depart, request, leave, land, renew],
+    () => ({ standing, who, tenant, guest, enterGuest, depart, request, leave, land, renew }),
+    [standing, who, tenant, guest, enterGuest, depart, request, leave, land, renew],
   )
 
   return <Held.Provider value={value}>{children}</Held.Provider>

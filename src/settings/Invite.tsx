@@ -42,7 +42,7 @@ const field = {
 } as const
 
 export function InviteSection() {
-  const { guest, standing, who } = useSession()
+  const { guest, standing, tenant } = useSession()
   const { current, role: held, refusal: planeRefusal } = useSpace()
   const { roster } = useWorkspace()
   const [email, setEmail] = useState('')
@@ -131,7 +131,7 @@ export function InviteSection() {
   const asked = inviteRequest(email, role, current.url)
   const effect = asked.ok
     ? inviteEffect(planRead, asked.role, sent.some((s) => s.invited === asked.email && s.org === current.org), {
-        home: who?.home ?? null,
+        home: tenant,
         space: current.org ?? null,
       })
     : null
