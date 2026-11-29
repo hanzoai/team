@@ -68,6 +68,7 @@ export const localBoardSource: Source = {
     broadcast()
   },
   async update(id: string, patch: IssuePatch) {
+    if (!localIssues.some((i) => i.id === id)) throw new Error('This issue is no longer on the board. Nothing was written.')
     localIssues = localIssues.map((iss) => {
       if (iss.id !== id) return iss
       return {

@@ -6,8 +6,9 @@
  */
 import { Category, Class, Priority as PriorityNum, findPerson, nameOf, ref, whose, type Component, type Issue as Doc, type Person as Human, type Project, type Status, type Tag } from './data/model.ts'
 import type { Plane } from './data/socket.ts'
-import { amend, components, issues, move, open, people, project as readProject, projects, statuses, tags } from './data/tracker.ts'
-import { attach, remove as removeDoc, unless, update as updateDoc } from './data/write.ts'
+import { components, issues, move, opening, people, project as readProject, projects, statuses, tags } from './data/tracker.ts'
+import { attach, remove as removeDoc, unless, update as updateDoc, type Write } from './data/write.ts'
+import { localBoardSource } from './workspace/board.ts'
 import type { Issue, IssuePatch, Person, Priority, Source as Board, Status as Column } from './tracker/board/model.ts'
 
 /** A platform category, as the board spells it. */
@@ -143,39 +144,27 @@ const adder = (plane: Plane, space?: string) => async (to: Column, title: string
   if (!target) throw new Error(`this project has no ${to} column`)
   const number = Math.max(project?.sequence ?? 0, ...work.map((i) => i.number)) + 1
   const priority = patch?.priority ? PRIORITY_CODE[patch.priority] : 0
-  const id = await open(plane, plane.account ?? '', targetSpace, {
-    title,
-    status: target._id,
-    priority,
-    number,
-    after: work.find((i) => i.status === target._id),
-  })
-  if (patch && (patch.description || patch.assigneeId !== undefined || patch.dueDate !== undefined || (patch.labels && patch.labels.length > 0))) {
-    const [fresh, crowd] = await Promise.all([issues(plane, targetSpace), people(plane)])
-    const created = fresh.find((i) => i._id === id)
-    if (!created) throw new Error(`The tracker did not keep "${title}".`)
-    const resolvedAssignee = patch.assigneeId ? (findPerson(crowd, patch.assigneeId)?._id ?? patch.assigneeId) : null
-    await amend(plane, plane.account ?? '', created, {
-      ...(patch.description !== undefined ? { description: patch.description } : {}),
-      ...(patch.dueDate !== undefined ? { dueDate: patch.dueDate } : {}),
-      ...(patch.assigneeId !== undefined
-        ? { assignee: resolvedAssignee, collaborators: resolvedAssignee ? [resolvedAssignee] : [] }
-        : {}),
-    })
-    if (patch.labels && patch.labels.length > 0) {
-      for (const label of patch.labels) {
-        await plane.write(
-          attach(
-            targetSpace,
-            plane.account ?? '',
-            Class.tag,
-            { id: created._id, cls: Class.issue, collection: 'labels' },
-            { tag: `tag-${label.toLowerCase()}`, title: label },
-          ),
-        )
-      }
-    }
+  const by = plane.account ?? ''
+  const more: Record<string, unknown> = {}
+  if (patch?.description !== undefined) more.description = patch.description
+  if (patch?.dueDate !== undefined) more.dueDate = patch.dueDate
+  if (patch?.assigneeId) {
+    const crowd = await people(plane)
+    const resolved = findPerson(crowd, patch.assigneeId)?._id ?? patch.assigneeId
+    more.assignee = resolved
+    more.collaborators = [resolved]
   }
+  const opened = opening(by, targetSpace, { title, status: target._id, priority, number, after: work.find((i) => i.status === target._id) }, more)
+  const id = opened.objectId
+  const labels = (patch?.labels ?? []).map((label) =>
+    attach(targetSpace, by, Class.tag, { id, cls: Class.issue, collection: 'labels' }, { tag: `tag-${label.toLowerCase()}`, title: label }),
+  )
+  // One apply: the issue never lands without its brief, owner or labels.
+  if (!(await plane.apply(unless(by, [], [opened, ...labels])))) throw new Error('The tracker refused the new issue.')
+  const [fresh, marks] = await Promise.all([issues(plane, targetSpace), labels.length ? tags(plane) : Promise.resolve([] as Tag[])])
+  const created = fresh.find((i) => i._id === id)
+  const labelsKept = (marks as Tag[]).filter((t) => t.attachedTo === id).length >= labels.length
+  if (!created || !labelsKept) throw new Error(`"${title}" may not have saved. The board shows what it holds now.`)
   return id
 }
 
@@ -227,7 +216,7 @@ const updater = (plane: Plane, space?: string) => async (id: string, patch: Issu
   if (!held) throw new Error('This issue is no longer on the board (moved or deleted). Nothing was written.')
   const by = plane.account ?? ''
   const fields = await fieldsOf(plane, held, patch)
-  const writes: { _class: string }[] = []
+  const writes: Write[] = []
   if (Object.keys(fields).length > 0) writes.push(updateDoc(held, by, fields as Record<string, unknown>))
   if (patch.labels !== undefined) {
     const existing = (await tags(plane)).filter((t) => t.attachedTo === id)
@@ -251,7 +240,9 @@ const updater = (plane: Plane, space?: string) => async (id: string, patch: Issu
       [...patch.labels].sort(),
     )
   if (!fieldsKept || !labelsKept) {
-    throw new Error('The tracker did not keep the whole change. The board shows what it holds now.')
+    // Someone else may have edited the issue after this write; the doc cannot
+    // say whose change is on it, so this does not claim the write failed.
+    throw new Error('The change may not have saved. The board shows what it holds now.')
   }
 }
 
@@ -343,3 +334,10 @@ export const board = (plane: Plane, space?: string, mine = false): Board => ({
     await plane.write(removeDoc(held, plane.account ?? ''))
   },
 })
+
+/**
+ * The one source handoff writes go to: the live board, or the local scratch
+ * board in guest mode. A single registrar picks it, so the drawer and the inbox
+ * approve through the same writer as the board they show.
+ */
+export const handoffSource = (cloud: Board | null, guest: boolean): Board | null => cloud ?? (guest ? localBoardSource : null)

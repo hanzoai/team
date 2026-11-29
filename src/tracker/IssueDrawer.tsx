@@ -111,6 +111,10 @@ export function IssueDrawer({
   const [reviewFailed, setReviewFailed] = useState<string | null>(null)
 
   useEffect(() => {
+    setReviewFailed(null)
+  }, [issue.id])
+
+  useEffect(() => {
     setTitle(issue.title)
     setDescription(parsedSource.body)
     setDueDateStr(toDateInput(issue.dueDate))

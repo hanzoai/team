@@ -193,7 +193,18 @@ export const open = (
   space: string,
   fields: { title: string; status: string; priority: number; number: number; after?: Issue },
 ): Promise<string> => {
-  const tx = create(space, by, Class.issue, {
+  const tx = opening(by, space, fields)
+  return plane.write(tx).then(() => tx.objectId)
+}
+
+/** The create a new issue is, with any further attributes it opens with. */
+export const opening = (
+  by: string,
+  space: string,
+  fields: { title: string; status: string; priority: number; number: number; after?: Issue },
+  more: Record<string, unknown> = {},
+) =>
+  create(space, by, Class.issue, {
     title: fields.title,
     status: fields.status,
     priority: fields.priority,
@@ -206,6 +217,5 @@ export const open = (
     estimation: 0,
     reportedTime: 0,
     remainingTime: 0,
+    ...more,
   })
-  return plane.write(tx).then(() => tx.objectId)
-}

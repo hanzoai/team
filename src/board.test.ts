@@ -101,14 +101,17 @@ test('update the tracker answered but did not keep is an error, not a quiet succ
   const s = space({ keeps: false })
   await assert.rejects(
     board(s.plane).update!('iss-20', { description: 'approved', labels: ['Approved'] }),
-    /did not keep/,
+    /may not have saved/,
   )
 })
 
 test('add resolves to the id of the issue it opened', async () => {
   const s = space()
-  const id = await board(s.plane, 'proj-1').add!('progress', 'New work', { description: 'brief' })
+  const id = await board(s.plane, 'proj-1').add!('progress', 'New work', { description: 'brief', labels: ['Handoff'] })
   assert.equal(typeof id, 'string')
+  assert.equal(s.writes.length, 0, 'no plain writes: the issue never lands without its brief or labels')
+  assert.equal(s.applies.length, 1)
+  assert.ok(s.rows.some((r) => r._class === Class.tag && r.attachedTo === id && r.title === 'Handoff'))
   const opened = s.rows.find((r) => r._id === id)
   assert.ok(opened, 'the id names the issue that was created')
   assert.equal(opened!.title, 'New work')
@@ -140,4 +143,20 @@ test('watch drops an older read that answers after a newer one', async () => {
   await new Promise((r) => setTimeout(r, 10))
 
   assert.equal(drawn.at(-1)![0]!.title, 'Renamed', 'the newest read is the one left on screen')
+})
+
+test('a concurrent edit by someone else is not reported as this write failing', async () => {
+  const s = space()
+  const apply = s.plane.apply.bind(s.plane)
+  s.plane.apply = (async (tx: Wire) => {
+    const ok = await apply(tx)
+    // Another person edits the description right after this write lands.
+    s.rows.find((r) => r._id === 'iss-20')!.description = 'edited by someone else'
+    return ok
+  }) as typeof s.plane.apply
+  await assert.rejects(board(s.plane).update!('iss-20', { description: 'approved' }), (e: Error) => {
+    assert.doesNotMatch(e.message, /did not keep|failed|refused/)
+    assert.match(e.message, /may not have saved\. The board shows what it holds now\./)
+    return true
+  })
 })

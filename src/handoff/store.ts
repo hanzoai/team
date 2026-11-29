@@ -34,6 +34,8 @@ let localRecords = new Map<string, HandoffRecord>()
 let issueById = new Map<string, Issue>()
 let boardUpdater: ((id: string, patch: IssuePatch) => Promise<void>) | null = null
 let snapshot: HandoffRecord[] = []
+/** Bumped on every space switch or reset: a write that outlives it commits nowhere. */
+let generation = 0
 
 const STORAGE_PREFIX = 'hanzo.team.handoffs.v1:'
 
@@ -100,6 +102,7 @@ export function setHandoffSpace(space: string): void {
   const next = space || 'default'
   if (next === activeSpace && (localRecords.size > 0 || issueRecords.size > 0)) return
   activeSpace = next
+  generation++
   issueRecords = new Map()
   issueById = new Map()
   boardUpdater = null
@@ -110,6 +113,7 @@ export function setHandoffSpace(space: string): void {
 /** Reset store state (primarily for deterministic unit tests). */
 export function resetHandoffStore(space = 'default'): void {
   activeSpace = space
+  generation++
   issueRecords = new Map()
   localRecords = new Map()
   issueById = new Map()
@@ -143,17 +147,13 @@ export function syncBoardHandoffs(issues: readonly Issue[], source?: Pick<Source
 }
 
 /**
- * Whether a local (chat-originated) record is already on the board as an issue:
- * by the issue it names, or by title and owner for one created without a link.
+ * Whether a local (chat-originated) record is already on the board as the issue
+ * it names. A record that names no issue is never shadowed.
  * A shadowed copy is never kept: two entries for one handoff is two pending
  * approvals, and approving the copy writes nothing.
  */
 function shadowed(local: HandoffRecord): boolean {
-  if (local.issueId && issueRecords.has(`issue:${local.issueId}`)) return true
-  for (const r of issueRecords.values()) {
-    if (r.title === local.title && r.meta.owner.id === local.meta.owner.id) return true
-  }
-  return false
+  return Boolean(local.issueId && issueRecords.has(`issue:${local.issueId}`))
 }
 
 /** Record a newly created handoff (e.g. from Chat) immediately so Inbox & room header update. */
@@ -199,11 +199,11 @@ async function transition(id: string, mutate: (meta: HandoffMeta) => HandoffMeta
     if (!write) throw new Error(`Cannot save ${name}: the tracker is not connected.`)
     const issue = issueById.get(existing.issueId)
     if (!issue) throw new Error(`Cannot save ${name}: it is not on the live board yet.`)
-    const space = activeSpace
+    const born = generation
     const patch = issueHandoffPatch(issue, nextMeta)
     await write(issue.id, patch)
     // The space changed under the write: what landed belongs to a store that is gone.
-    if (activeSpace !== space) return resolved(existing, nextMeta)
+    if (generation !== born) return resolved(existing, nextMeta)
     const live = issueById.get(issue.id) ?? issue
     issueById.set(issue.id, {
       ...live,

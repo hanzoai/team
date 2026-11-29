@@ -24,7 +24,8 @@ import { setHandoffSpace, syncBoardHandoffs, usePendingApprovals } from '~/hando
 import { setNotices, setTodo } from '~/shell'
 import type { Standby } from '~/tracker/board/standby.ts'
 import type { Person, Source as Board } from '~/tracker/board/model.ts'
-import { board, columnsOf, face } from './board.ts'
+import { useSession } from '~/data/session.tsx'
+import { board, columnsOf, face, handoffSource } from './board.ts'
 
 /**
  * The board's backend, or null while no space is open.
@@ -142,7 +143,8 @@ export const Serve = () => {
 
 /** Keeps the Approval Inbox synced with every handed-off issue in the open space. */
 const HandoffsBridge = () => {
-  const source = useBoard()
+  const { guest } = useSession()
+  const source = handoffSource(useBoard(), guest)
   useEffect(() => {
     if (!source) return
     return source.watch(

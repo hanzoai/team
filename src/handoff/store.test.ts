@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { Issue, IssuePatch } from '../tracker/board/model.ts'
+import { handoffSource } from '../board.ts'
+import { localBoardSource, resetLocalBoard } from '../workspace/board.ts'
 import { createHandoff, formatHandoff, parseHandoff } from './handoff.ts'
 import {
   addHandoffRecord,
@@ -280,4 +282,57 @@ test('the commit merges onto the record as it is now, and later writes start fro
 test('a transition on a handoff that is not in the store rejects', async () => {
   resetHandoffStore('space-missing')
   await assert.rejects(approveHandoffRecord('issue:nope', { approvedBy: 'Zach' }), /no longer in the approval inbox/)
+})
+
+test('in guest mode the one registrar picks the local board, and approving writes there and clears pending', async () => {
+  resetHandoffStore('space-guest')
+  resetLocalBoard()
+  const source = handoffSource(null, true)
+  assert.equal(source, localBoardSource)
+  const meta = parseHandoff(pendingIssue().description).handoff!
+  const id = await source!.add!('progress', 'Rotate billing webhook', { description: formatHandoff('Rotate', meta) })
+  const stop = source!.watch((issues) => syncBoardHandoffs(issues, source), () => {})
+  assert.equal(pendingApprovals(getHandoffs()).length, 1)
+  await approveHandoffRecord(`issue:${id}`, { approvedBy: 'Zach', now: 5_000 })
+  assert.equal(pendingApprovals(getHandoffs()).length, 0)
+  let onBoard: string | undefined
+  source!.watch((issues) => (onBoard = issues.find((i) => i.id === id)?.status), () => {})()
+  assert.equal(onBoard, 'done', 'the write reached the board the guest is looking at')
+  stop()
+})
+
+test('an unrelated board issue with the same title and owner does not hide a local chat handoff', () => {
+  resetHandoffStore('space-same-title')
+  const issue = pendingIssue()
+  syncBoardHandoffs([issue], heldWriter().source)
+  addHandoffRecord({
+    id: 'chat:room-9:1',
+    title: issue.title,
+    body: 'A different job that happens to share a title',
+    status: 'progress',
+    meta: parseHandoff(issue.description).handoff!,
+    updatedAt: 2_000,
+  })
+  assert.deepEqual(pendingApprovals(getHandoffs()).map((h) => h.id).sort(), ['chat:room-9:1', 'issue:iss-20'])
+})
+
+test('a write that outlives a space switch A to B to A commits nothing and stores nothing', async () => {
+  const stored: string[] = []
+  const g = globalThis as { window?: unknown }
+  g.window = { localStorage: { getItem: () => null, setItem: (k: string) => stored.push(k) } }
+  try {
+    resetHandoffStore('space-a')
+    const w = heldWriter()
+    syncBoardHandoffs([pendingIssue()], w.source)
+    const done = approveHandoffRecord('issue:iss-20', { approvedBy: 'Zach', now: 5_000 })
+    setHandoffSpace('space-b')
+    setHandoffSpace('space-a')
+    stored.length = 0
+    w.land()
+    await done
+    assert.deepEqual(getHandoffs(), [], 'the reopened space-a has not synced this issue; the old write must not plant it')
+    assert.deepEqual(stored, [])
+  } finally {
+    delete g.window
+  }
 })
