@@ -80,10 +80,12 @@ export const crew = (issue: Pick<Doc, 'assignee' | 'collaborators'>, crowd: read
     if (!who) {
       // Somebody holds it whom this space cannot name (left, or not readable).
       // Say so rather than drop them: dropped, the card reads "Unassigned".
+      // The id stays the REAL one, so anything that writes this person back
+      // (a handoff's owner) writes what was there; only the name is ours.
       // Only the assignee: an unnamed collaborator adds nothing a reader can use.
-      if (id === issue.assignee && !seen.has(`unknown:${id}`)) {
-        seen.add(`unknown:${id}`)
-        out.push({ id: `unknown:${id}`, name: UNKNOWN_MEMBER })
+      if (id === issue.assignee && !seen.has(id)) {
+        seen.add(id)
+        out.push({ id, name: UNKNOWN_MEMBER })
       }
       continue
     }

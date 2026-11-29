@@ -101,6 +101,7 @@ export function IssueDrawer({
   const [confirming, setConfirming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const [noOwner, setNoOwner] = useState(false)
   const [approvalRequired, setApprovalRequired] = useState(handoff?.approvalRequired ?? true)
   const [handoffNextActionInput, setHandoffNextActionInput] = useState('')
   const [deliverableSummary, setDeliverableSummary] = useState(handoff?.deliverable?.summary ?? '')
@@ -195,13 +196,19 @@ export function IssueDrawer({
   const onSaveDeliverable = () => {
     const clean = deliverableSummary.trim()
     if (!clean) return
+    setNoOwner(false)
     const assignee = issue.people[0]
+    // No handoff and nobody assigned: no owner to record it for. Never invent one.
+    if (!handoff && !assignee) {
+      setNoOwner(true)
+      return
+    }
     const base =
       handoff ??
       createHandoff({
         owner: {
-          id: assignee?.id ?? 'owner',
-          name: assignee?.name ?? actorName,
+          id: assignee!.id,
+          name: assignee!.name,
           kind: assignee?.bot ? 'bot' : 'person',
           face: assignee?.face,
         },
@@ -871,6 +878,11 @@ export function IssueDrawer({
                   </SizableText>
                 </Button>
               </XStack>
+              {noOwner ? (
+                <SizableText role="alert" fontSize={rung.chip} color="$soft">
+                  Assign this issue to someone before recording a result. Nothing was saved.
+                </SizableText>
+              ) : null}
             </YStack>
 
             {/* Reviewer Approval Controls */}
