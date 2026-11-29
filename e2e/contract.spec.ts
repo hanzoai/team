@@ -24,6 +24,8 @@ interface ContractHarness {
   consoleErrors: string[]
   /** The class of every `findAll` the transactor was asked, in order. */
   findAlls: string[]
+  /** Every write (`tx`) the transactor was sent. */
+  txs: unknown[]
 }
 
 /** Ways the mocked backend can misbehave, for the honest-state tests. */
@@ -50,6 +52,7 @@ async function setupContractHarness(
     pageErrors: [],
     consoleErrors: [],
     findAlls: [],
+    txs: [],
   }
 
   const nowSec = Math.floor(Date.now() / 1000)
@@ -137,6 +140,7 @@ async function setupContractHarness(
           const id = rpc.id
           const cls = String(rpc.params?.[0] ?? '')
           if (rpc.method === 'findAll') harness.findAlls.push(cls)
+          if (rpc.method === 'tx') harness.txs.push(rpc.params?.[0])
           const answer = (reply: Record<string, unknown>) =>
             ws.send(Buffer.from(zapFrame(id, ZapKind.response, rpc.method ?? '', { id, ...reply })))
           if (rpc.method === 'findAll' && cls === 'tracker:class:Issue' && faults.issues) {
@@ -995,4 +999,37 @@ test('/home with no space at all says there is nothing waiting, not "Loading the
   await expect(page.getByTestId('home-owners')).toContainText('No open issues')
   await expect(page.locator('body')).not.toContainText('Loading the board')
   expect(h.pageErrors).toEqual([])
+})
+
+test('the drawer refuses a result with no owner, and the refusal stays with that issue until someone is assigned', async ({ page }) => {
+  const docs = {
+    ...boardDocs,
+    'tracker:class:Issue': [
+      ...boardDocs['tracker:class:Issue']!,
+      { _id: 'iss-4', _class: 'tracker:class:Issue', space: PROJECT_ID, modifiedOn: 1, title: 'Nobody holds this', status: 'st-todo', priority: 3, number: 4 },
+    ],
+  }
+  const h = await setupContractHarness(page, docs)
+  const submit = async () => {
+    await page.getByPlaceholder(/Deliverable summary/).fill('Report ready')
+    await page.getByTestId('drawer-submit-deliverable').click()
+  }
+
+  await page.goto('/issues?issue=iss-4', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('issue-handoff-panel')).toBeVisible({ timeout: 15_000 })
+  await submit()
+  await expect(page.getByTestId('drawer-no-owner')).toBeVisible()
+  expect(h.txs).toEqual([])
+
+  // Another issue, opened in the same page (the drawer is not remounted).
+  await page.evaluate(() => { history.pushState(null, '', '/issues?issue=iss-2'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('textbox').first()).toHaveValue('Fix the login redirect')
+  await expect(page.getByTestId('drawer-no-owner')).toHaveCount(0)
+
+  await page.evaluate(() => { history.pushState(null, '', '/issues?issue=iss-4'); dispatchEvent(new PopStateEvent('popstate')) })
+  await expect(page.getByRole('textbox').first()).toHaveValue('Nobody holds this')
+  await submit()
+  await expect(page.getByTestId('drawer-no-owner')).toBeVisible()
+  await page.getByRole('button', { name: /assigned Ada$/ }).click()
+  await expect(page.getByTestId('drawer-no-owner')).toHaveCount(0)
 })

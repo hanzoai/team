@@ -132,6 +132,7 @@ export function IssueDrawer({
     setReviewNote('')
     setHandoffNextActionInput('')
     setShowPriorVersions(false)
+    setNoOwner(false)
   }, [issue.id])
 
   const removeIssue = async () => {
@@ -167,6 +168,7 @@ export function IssueDrawer({
   }
 
   const handOffTo = (person: Person) => {
+    setNoOwner(false)
     const meta = createHandoff({
       owner: {
         id: person.id,
@@ -196,13 +198,9 @@ export function IssueDrawer({
   const onSaveDeliverable = () => {
     const clean = deliverableSummary.trim()
     if (!clean) return
-    setNoOwner(false)
     const assignee = issue.people[0]
     // No handoff and nobody assigned: no owner to record it for. Never invent one.
-    if (!handoff && !assignee) {
-      setNoOwner(true)
-      return
-    }
+    if (!handoff && !assignee) return setNoOwner(true)
     const base =
       handoff ??
       createHandoff({
@@ -878,8 +876,8 @@ export function IssueDrawer({
                   </SizableText>
                 </Button>
               </XStack>
-              {noOwner ? (
-                <SizableText role="alert" fontSize={rung.chip} color="$soft">
+              {noOwner && !issue.people[0] ? (
+                <SizableText data-testid="drawer-no-owner" role="alert" fontSize={rung.chip} color="$soft">
                   Assign this issue to someone before recording a result. Nothing was saved.
                 </SizableText>
               ) : null}

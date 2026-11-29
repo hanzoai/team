@@ -310,7 +310,7 @@ export async function hydrateWorkspaceFromBackend(opts: {
   const { spaceUuid, spaces, current } = opts
   if (!spaceUuid) return ''
 
-  emit({ ...state, hydrating: true, hydrateError: null, activeSpaceUuid: spaceUuid, activeOrgId: current.url })
+  emit({ ...state, hydrating: true, hydrateError: null, inboxError: null, activeSpaceUuid: spaceUuid, activeOrgId: current.url })
 
   const [membersRes, channelsRes, agentsRes, botMembersRes, inboxRes, docsRes, meetHealthRes, meetSessRes] =
     await Promise.allSettled([
