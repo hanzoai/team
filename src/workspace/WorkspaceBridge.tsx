@@ -63,28 +63,31 @@ export function WorkspaceBridge() {
   // Hydrate full live workspace state once per space. The REST reads do not
   // need the transactor's account, which arrives a round trip later; keying on
   // it fetched all eight endpoints a second time on every load. When that
-  // account turns out to differ from the identity the channels were labelled
-  // with, only the channel list is re-read.
+  // account turns out to differ from the identity the first read was labelled
+  // with, everything is read again as that account.
   useEffect(() => {
     if (sessionStanding !== 'in' || guest || !current?.uuid) return
     const accountId = bareAccount(plane?.account ?? '')
-    if (hydratedKeyRef.current !== current.uuid) {
-      hydratedKeyRef.current = current.uuid
-      checkedAsRef.current = accountId
-      hydrationRef.current = hydrateWorkspaceFromBackend({
-        spaceUuid: current.uuid,
-        spaceSlug: current.url,
+    const space = current
+    const hydrate = () =>
+      hydrateWorkspaceFromBackend({
+        spaceUuid: space.uuid,
+        spaceSlug: space.url,
         spaces: all,
-        current,
+        current: space,
         accountId: accountId || undefined,
       })
+    if (hydratedKeyRef.current !== space.uuid) {
+      hydratedKeyRef.current = space.uuid
+      checkedAsRef.current = accountId
+      hydrationRef.current = hydrate()
       return
     }
     if (!accountId || accountId === checkedAsRef.current) return
     checkedAsRef.current = accountId
-    void hydrationRef.current?.then((labelledAs) => {
-      if (bareAccount(labelledAs) !== accountId) void refreshChannelsFromBackend()
-    })
+    hydrationRef.current = (hydrationRef.current ?? Promise.resolve('')).then((labelledAs) =>
+      bareAccount(labelledAs) === accountId ? labelledAs : hydrate(),
+    )
   }, [sessionStanding, guest, current, all, plane?.account])
 
   // Subscribe to real-time transactor WebSocket broadcasts for live messages, replies, channels & roster
