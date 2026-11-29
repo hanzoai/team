@@ -197,6 +197,19 @@ const NAV_GROUPS: readonly SettingsGroupHeading[] = [
   'System',
 ]
 
+/** Below this width the navigation shrinks to its icons, so a phone keeps room for the panel. */
+const COMPACT = 640
+
+const useCompact = () => {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth < COMPACT)
+  useEffect(() => {
+    const fit = () => setCompact(window.innerWidth < COMPACT)
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [])
+  return compact
+}
+
 export function SettingsModal(props: {
   user?: { name?: string; email?: string; owner?: string } | null
   orgName?: string
@@ -206,6 +219,7 @@ export function SettingsModal(props: {
   const { updateSettings } = useTeamSettings()
   const [tab, setTab] = useState<CanonicalSettingsTab | null>(activeModalTab)
   const [filter, setFilter] = useState('')
+  const compact = useCompact()
   const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -302,7 +316,7 @@ export function SettingsModal(props: {
         <XStack flex={1} minH={0} width="100%">
           {/* Left 232px Grouped Navigation Rail (matches Hanzo Dev SettingsSidebarNav) */}
           <YStack
-            width={232}
+            width={compact ? 48 : 232}
             shrink={0}
             height="100%"
             borderRightWidth={1}
@@ -312,7 +326,8 @@ export function SettingsModal(props: {
             }}
             data-testid="settings-sidebar-nav"
           >
-            {/* Search settings + `/` shortcut */}
+            {/* Search settings + `/` shortcut — the icon rail of a phone has no room for it */}
+            {compact ? null : (
             <XStack px={10} pt={12} pb={8} shrink={0}>
               <XStack
                 flex={1}
@@ -357,9 +372,10 @@ export function SettingsModal(props: {
                 )}
               </XStack>
             </XStack>
+            )}
 
             {/* Grouped Navigation Items */}
-            <YStack flex={1} minH={0} px={8} pb={10} gap={14} overflowY="auto">
+            <YStack flex={1} minH={0} px={compact ? 4 : 8} pt={compact ? 10 : 0} pb={10} gap={14} overflowY="auto">
               {filteredNav.length === 0 ? (
                 <YStack py={20} px={8} items="center">
                   <SizableText fontSize={12} style={{ color: paint.dim }}>
@@ -373,6 +389,7 @@ export function SettingsModal(props: {
                   return (
                     <YStack key={grp} gap={2}>
                       <SizableText
+                        display={compact ? 'none' : undefined}
                         fontSize={11}
                         fontWeight="600"
                         px={8}
@@ -391,6 +408,8 @@ export function SettingsModal(props: {
                               <button
                                 type="button"
                                 aria-current={isCurrent ? 'page' : undefined}
+                                aria-label={row.label}
+                                title={compact ? row.label : undefined}
                                 data-testid={`settings-nav-${row.id}`}
                               />
                             }
@@ -413,6 +432,7 @@ export function SettingsModal(props: {
                                 color={isCurrent ? paint.accent : paint.mute}
                               />
                               <Text
+                                display={compact ? 'none' : undefined}
                                 fontSize={12.5}
                                 fontWeight={isCurrent ? '600' : '500'}
                                 numberOfLines={1}
@@ -432,6 +452,7 @@ export function SettingsModal(props: {
 
             {/* Bottom hanzo.id Identity & Billing Footer */}
             <XStack
+              display={compact ? 'none' : 'flex'}
               px={12}
               py={9}
               items="center"
@@ -477,7 +498,7 @@ export function SettingsModal(props: {
             {/* 48px Crisp Top Section Bar */}
             <XStack
               height={48}
-              px={22}
+              px={compact ? 12 : 22}
               items="center"
               justify="space-between"
               borderBottomWidth={1}
@@ -514,7 +535,7 @@ export function SettingsModal(props: {
             </XStack>
 
             {/* Scrollable Settings Cards Container */}
-            <YStack flex={1} minH={0} p={24} overflowY="auto">
+            <YStack flex={1} minH={0} p={compact ? 12 : 24} overflowY="auto">
               <YStack width="100%" maxW={720} style={{ marginInline: 'auto' }}>
                 {activeSection === 'general' ? <GeneralPanel /> : null}
                 {activeSection === 'appearance' ? <AppearancePanel /> : null}
