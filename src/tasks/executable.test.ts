@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { getAgentByHandle, mapBackendAgents, resetWorkforceStore, setWorkforceAgents } from '../agents/workforce.ts'
+import { createHandoff, submitDeliverable } from '../handoff/handoff.ts'
 import { resetHandoffStore, getHandoffs } from '../handoff/store.ts'
 import {
   delegateExecutableTask,
@@ -9,6 +10,7 @@ import {
   extractExecutableTasks,
   parseExecutableTaskLine,
   resetExecutableTasks,
+  runReplyText,
   toggleExecutableTaskDone,
 } from './executable.ts'
 
@@ -78,4 +80,21 @@ test('delegateExecutableTask authorizes execution, updates specialist desk, and 
     title: 'Verify Linux RGBA window corners',
   })
   assert.equal(done.state, 'done')
+})
+
+test('runReplyText hands the finished bot run back to the person who must review it', () => {
+  const meta = submitDeliverable(
+    createHandoff({
+      owner: { id: 'agent-dev', name: 'dev', kind: 'bot' },
+      handedOffBy: 'Alice Engineer',
+      approvalRequired: true,
+      now: 1,
+    }),
+    { summary: 'Done', completedBy: '@dev', now: 2 },
+  )
+  assert.equal(
+    runReplyText('run-1', 'Done', meta),
+    '**[run · run-1]** Done\nNext action: Alice Engineer: review deliverable and approve or request changes',
+  )
+  assert.equal(runReplyText(undefined, 'Done'), 'Done')
 })

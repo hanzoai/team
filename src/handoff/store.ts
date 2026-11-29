@@ -23,6 +23,7 @@ import {
   submitDeliverable,
   type HandoffMeta,
   type HandoffRecord,
+  type NotPosted,
 } from './handoff.ts'
 
 type Listener = () => void
@@ -72,12 +73,51 @@ function writeLocal(space: string, records: Map<string, HandoffRecord>): void {
   }
 }
 
+/**
+ * Handoffs whose `@owner` message did not post, by the issue they filed (or the
+ * record, with no issue). Kept apart from the records so it survives the
+ * board's copy replacing the chat's, and in this browser so it survives a
+ * reload: the unsent message is never lost and never sent twice.
+ */
+let unsent = new Map<string, NotPosted>()
+const UNSENT_PREFIX = 'hanzo.team.handoffs.unsent.v1:'
+const unsentKey = (r: Pick<HandoffRecord, 'id' | 'issueId'>): string => r.issueId ?? r.id
+
+function readUnsent(space: string): Map<string, NotPosted> {
+  if (typeof window === 'undefined' || !window.localStorage) return new Map()
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(`${UNSENT_PREFIX}${space || 'default'}`) ?? '[]')
+    if (!Array.isArray(raw)) return new Map()
+    return new Map(
+      raw.filter(
+        (e): e is [string, NotPosted] =>
+          Array.isArray(e) && typeof e[0] === 'string' && typeof e[1]?.roomId === 'string' && typeof e[1]?.text === 'string',
+      ),
+    )
+  } catch {
+    return new Map()
+  }
+}
+
+function writeUnsent(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(`${UNSENT_PREFIX}${activeSpace || 'default'}`, JSON.stringify([...unsent.entries()]))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function rebuild(): void {
   const merged = new Map<string, HandoffRecord>()
   for (const [k, v] of localRecords) merged.set(k, v)
   // Live board issues win for any matching issueId.
   for (const [k, v] of issueRecords) {
     merged.set(k, v)
+  }
+  for (const [k, v] of merged) {
+    const held = unsent.get(unsentKey(v))
+    if (held) merged.set(k, { ...v, notPosted: held })
   }
   snapshot = [...merged.values()].sort((a, b) => {
     const aPending = a.meta.approvalState === 'pending' ? 1 : 0
@@ -107,6 +147,7 @@ export function setHandoffSpace(space: string): void {
   issueById = new Map()
   boardUpdater = null
   localRecords = readLocal(activeSpace)
+  unsent = readUnsent(activeSpace)
   rebuild()
 }
 
@@ -116,6 +157,7 @@ export function resetHandoffStore(space = 'default'): void {
   generation++
   issueRecords = new Map()
   localRecords = new Map()
+  unsent = new Map()
   issueById = new Map()
   boardUpdater = null
   snapshot = []
@@ -163,6 +205,38 @@ export function addHandoffRecord(record: HandoffRecord): void {
   localRecords.set(record.id, record)
   writeLocal(activeSpace, localRecords)
   rebuild()
+}
+
+/** Note that a handoff's `@owner` message did not post (its issue exists). */
+export function markNotPosted(record: Pick<HandoffRecord, 'id' | 'issueId'>, notPosted: NotPosted): void {
+  unsent.set(unsentKey(record), notPosted)
+  writeUnsent()
+  rebuild()
+}
+
+/** Sends in flight, by unsent key: a second press while one is out does nothing. */
+const resending = new Set<string>()
+
+/**
+ * Send again: post the handoff's unsent message, once. Files nothing; on
+ * success the record is no longer marked. A refusal leaves it marked.
+ */
+export async function resendHandoffPost(
+  record: Pick<HandoffRecord, 'id' | 'issueId'>,
+  post: (roomId: string, text: string) => Promise<boolean>,
+): Promise<void> {
+  const key = unsentKey(record)
+  const held = unsent.get(key)
+  if (!held || resending.has(key)) return
+  resending.add(key)
+  try {
+    if (!(await post(held.roomId, held.text))) throw new Error("The message still didn't post. Try Send again.")
+    unsent.delete(key)
+    writeUnsent()
+    rebuild()
+  } finally {
+    resending.delete(key)
+  }
 }
 
 /** Transitions being saved, by record id: one at a time per handoff. */

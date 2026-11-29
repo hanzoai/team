@@ -10,6 +10,8 @@ import {
   formatHandoff,
   handoffChatMessage,
   handoffFromIssue,
+  handoffOriginHref,
+  handoffWaitingOn,
   handoffLabels,
   handoffNextAction,
   issueHandoffPatch,
@@ -343,4 +345,28 @@ test('parseHandoff defaults legacy deliverable missing version to 1', () => {
   const raw = `Legacy task body\n\n<!-- hanzo:handoff:v1 ${JSON.stringify(legacyPayload)} -->`
   const decoded = parseHandoff(raw)
   assert.equal(decoded.handoff?.deliverable?.version, 1)
+})
+
+test('handoffOriginHref opens the issue itself, or the exact chat message it came from', () => {
+  const meta = createHandoff({
+    owner: devBot,
+    handedOffBy: 'Zach',
+    approvalRequired: true,
+    sourceRoomId: 'ch-1',
+    sourceRoomName: '#general',
+    sourceMessageId: 'm-9',
+    now: 1,
+  })
+  assert.equal(handoffOriginHref({ issueId: 'iss-7', meta }), '/issues?issue=iss-7')
+  assert.equal(handoffOriginHref({ meta }), '/chat/ch-1?msg=m-9')
+  const { sourceRoomId: _room, ...roomless } = meta
+  assert.equal(handoffOriginHref({ meta: roomless }), undefined)
+})
+
+test('handoffWaitingOn names the reviewer once a bot has delivered, not the bot', () => {
+  const meta = createHandoff({ owner: devBot, handedOffBy: 'Alice Engineer', approvalRequired: true, now: 1 })
+  assert.equal(handoffWaitingOn(meta), 'Owner @Dev')
+  const delivered = submitDeliverable(meta, { summary: 'Done', completedBy: '@dev', now: 2 })
+  assert.equal(handoffWaitingOn(delivered), 'Waiting on Alice Engineer · review')
+  assert.equal(handoffWaitingOn(requestChanges(delivered, { reviewedBy: 'Alice Engineer', note: 'More', now: 3 })), 'Waiting on @Dev · revise')
 })

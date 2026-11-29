@@ -11,9 +11,9 @@ import { ArrowUp, AtSign, Bot, ChevronRight, Plus, User } from '@hanzogui/lucide
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { retryBoard, useBoardView, usePendingApprovals } from '~/handoff/store.ts'
+import { retryBoard, useBoardView } from '~/handoff/store.ts'
 import { buildHomeSummary } from '~/home/summary.ts'
-import { ApprovalCard } from '~/inbox/ApprovalCard.tsx'
+import { PendingApprovals, Quiet, Refused, usePendingCount } from '~/inbox/Pending.tsx'
 import { press } from '~/shell/press.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
@@ -433,75 +433,16 @@ function Heading({ title, count }: { title: string; count?: number }) {
 }
 
 /** A quiet sentence standing where rows would be. */
-function Quiet({ children }: { children: string }) {
-  return (
-    <YStack p={18} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
-      <SizableText fontSize={13} style={{ color: paint.dim }}>
-        {children}
-      </SizableText>
-    </YStack>
-  )
-}
-
-/** A read that was refused: what could not be shown, why, and a way to try again. */
-function Refused({ what, why, onRetry, testId }: { what: string; why: string; onRetry: () => void; testId: string }) {
-  return (
-    <YStack
-      p={18}
-      gap={8}
-      rounded={14}
-      borderWidth={1}
-      items="flex-start"
-      role="alert"
-      data-testid={testId}
-      style={{ backgroundColor: paint.card, borderColor: paint.border }}
-    >
-      <XStack items="center" gap={6} flexWrap="wrap">
-        <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink }}>
-          {what}
-        </SizableText>
-        <SizableText fontSize={13} style={{ color: paint.dim }}>
-          ·
-        </SizableText>
-        <XStack {...press(onRetry, 'Try again')} rounded={6} focusVisibleStyle={ring}>
-          <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink, textDecorationLine: 'underline' }}>
-            Try again
-          </SizableText>
-        </XStack>
-      </XStack>
-      <SizableText fontSize={12} style={{ color: paint.dim }}>
-        {why}
-      </SizableText>
-    </YStack>
-  )
-}
-
 /**
  * Pending decisions: the one handoff store, approved or sent back right here.
  * Board-derived handoffs are only known once the board is read, so "none
  * waiting" (and the count) is said only then.
  */
 function Decisions() {
-  const approvals = usePendingApprovals()
-  const { status } = useBoardView()
-  const known = status.phase === 'ready'
   return (
     <YStack gap={8} data-testid="home-decisions">
-      <Heading title="Waiting on a decision" count={known ? approvals.length : undefined} />
-      {approvals.length > 0 ? (
-        <YStack rounded={14} borderWidth={1} overflow="hidden" style={{ backgroundColor: paint.card, borderColor: paint.border }}>
-          {approvals.map((rec) => (
-            <ApprovalCard key={rec.id} record={rec} />
-          ))}
-        </YStack>
-      ) : null}
-      {status.phase === 'error' ? (
-        <Refused testId="home-decisions-error" what="Couldn't read the board" why={status.message} onRetry={retryBoard} />
-      ) : status.phase === 'loading' ? (
-        approvals.length === 0 ? <Quiet>Loading the board…</Quiet> : null
-      ) : approvals.length === 0 ? (
-        <Quiet>No handoffs are waiting on an approval.</Quiet>
-      ) : null}
+      <Heading title="Waiting on a decision" count={usePendingCount()} />
+      <PendingApprovals testId="home-decisions" />
     </YStack>
   )
 }

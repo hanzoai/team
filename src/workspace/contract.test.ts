@@ -371,7 +371,7 @@ test('delegateExecutableTask dispatches /v1/agents/:id/run, records runId, posts
     assert.ok(replyCall, 'expected thread reply writeback with runId')
     assert.deepEqual(replyCall.body, {
       space: SPACE_UUID,
-      text: '**[run · run-live-777]** Patch verified.',
+      text: '**[run · run-live-777]** Patch verified.\nNext action: Teammate: review deliverable and approve or request changes',
     })
   } finally {
     globalThis.fetch = prevFetch

@@ -19,7 +19,7 @@ import {
 } from '@hanzogui/lucide-icons-2'
 
 import { useSpace } from '~/data/space.tsx'
-import { approvalLabel, handoffNextAction, type Deliverable, type HandoffRecord } from './handoff.ts'
+import { approvalLabel, handoffNextAction, handoffOriginHref, type Deliverable, type HandoffRecord } from './handoff.ts'
 import { useHandoffs } from './store.ts'
 import { caps, paint, ring, round, rung, state } from '~/theme/theme.ts'
 
@@ -117,10 +117,7 @@ function DeliverableRow({ record }: { record: HandoffRecord }) {
         : state.doing
   const pillFg = isPending ? paint.panel : paint.ground
 
-  const openOrigin = () => {
-    if (record.issueId) navigate('/issues')
-    else if (meta.sourceRoomId) navigate(`/chat/${meta.sourceRoomId}`)
-  }
+  const origin = handoffOriginHref(record)
 
   return (
     <YStack
@@ -168,8 +165,8 @@ function DeliverableRow({ record }: { record: HandoffRecord }) {
             </SizableText>
           </XStack>
 
-          {record.issueId || meta.sourceRoomId ? (
-            <Button size="xs" variant="outline" onPress={openOrigin}>
+          {origin ? (
+            <Button size="xs" variant="outline" onPress={() => navigate(origin)}>
               <ExternalLink size={11} />
               <SizableText fontSize={rung.chip} color="$ink">
                 Open

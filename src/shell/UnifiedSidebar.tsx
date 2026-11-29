@@ -4,7 +4,7 @@
  * Hydrated from real `/v1/team/{channels,dms,members,inbox}`, `/v1/agents`,
  * `/v1/bot/members`, and `/v1/meet/*` + LiveKit (`livekit-client`).
  */
-import { hasAccount } from '~/workspace/mappers.ts'
+import { hasAccount, NOT_A_MEMBER } from '~/workspace/mappers.ts'
 import { Popover, Separator } from '@hanzo/gui'
 import { Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import {
@@ -564,7 +564,7 @@ export function UnifiedSidebar({
                 return (
                   <XStack
                     key={m.id}
-                    {...press(() => void openMemberDm(m), `Message ${m.name}`)}
+                    {...(hasAccount(m) ? press(() => void openMemberDm(m), `Message ${m.name}`) : { 'aria-disabled': true })}
                     py={4}
                     px={8}
                     rounded={6}
@@ -603,7 +603,7 @@ export function UnifiedSidebar({
                         {m.bot ? `@${m.handle}` : m.shortName}
                       </SizableText>
                       <SizableText fontSize={10.5} style={{ color: paint.dim }} numberOfLines={1}>
-                        {m.activity}
+                        {hasAccount(m) ? m.activity : NOT_A_MEMBER}
                       </SizableText>
                     </YStack>
                   </XStack>

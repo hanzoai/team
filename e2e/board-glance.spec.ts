@@ -1,23 +1,15 @@
 /**
  * UX 066 — read owner, status and due date on every board card on mobile.
  *
- * Same contract harness shape as contract.spec.ts (synthetic IAM session,
- * backend routes intercepted in the browser), with one addition: the transactor
- * answers `findAll` with tracker documents in the platform's FindResult shape,
- * so the board has real cards to draw.
+ * The shared contract harness (e2e/harness.ts), with tracker documents on the
+ * transactor plane so the board has real cards to draw.
  */
 import { expect, test, type Page } from '@playwright/test'
-import { body as zapBody, decode as zapDecode, encode as zapEncode, frame as zapFrame, Kind as ZapKind } from '../src/data/zap.ts'
 
-const SPACE_UUID = '1b4e2a27-e93f-4e94-a162-4a879b7d7940'
-const HUMAN_UUID = '2d4d67ab-30f1-474e-b81f-f60461852259'
+import { HUMAN_UUID, setupContractHarness, type PlaneDoc } from './harness.ts'
+
 const DAY = 86_400_000
 const PROJECT = 'proj-ux066'
-
-const jwt = (claims: Record<string, unknown>): string => {
-  const b64url = (obj: unknown) => Buffer.from(JSON.stringify(obj)).toString('base64url')
-  return `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url(claims)}.sig`
-}
 
 type Row = Record<string, unknown>
 
@@ -44,71 +36,9 @@ const docs = (now: number): Record<string, Row[]> => {
   }
 }
 
-async function boardHarness(page: Page) {
-  const now = Date.now()
-  const data = docs(now)
-  const nowSec = Math.floor(now / 1000)
-  const token = jwt({ iss: 'https://hanzo.id', aud: ['hanzo-app'], sub: HUMAN_UUID, name: 'Alice Engineer', preferred_username: 'alice', email: 'alice@hanzo.ai', owner: 'hanzo', iat: nowSec, exp: nowSec + 3600 })
-  await page.addInitScript(
-    ({ t, e }) => {
-      window.localStorage.setItem('hanzo_iam_access_token', t)
-      window.localStorage.setItem('hanzo_iam_expires_at', e)
-    },
-    { t: token, e: String((nowSec + 3600) * 1000) },
-  )
-
-  await page.routeWebSocket(/wss:\/\/live\.hanzo\.ai\/.*/, (ws) => ws.onMessage(() => {}))
-  await page.routeWebSocket(/wss:\/\/api\.hanzo\.ai\/v1\/team\/transactor\/.*/, (ws) => {
-    ws.onMessage((msg) => {
-      const env = zapDecode(typeof msg === 'string' ? Buffer.from(msg) : new Uint8Array(msg))
-      if (!env) return
-      const text = zapBody(env)
-      if (text === 'ping') {
-        ws.send(Buffer.from(zapEncode({ id: 0, kind: ZapKind.response, method: '', payload: new TextEncoder().encode('pong!') })))
-        return
-      }
-      try {
-        const rpc = JSON.parse(text) as { id?: number; method?: string; params?: unknown[] }
-        if (typeof rpc.id !== 'number') return
-        let result: unknown = { version: '1.0', serverVersion: 'e2e' }
-        if (rpc.method === 'findAll') {
-          const [cls, query] = (rpc.params ?? []) as [string, Row | undefined]
-          const rows = (data[cls] ?? []).filter((row) =>
-            Object.entries(query ?? {}).every(([k, v]) => (v !== null && typeof v === 'object') || row[k] === v),
-          )
-          result = { dataType: 'TotalArray', total: rows.length, value: rows }
-        }
-        ws.send(Buffer.from(zapFrame(rpc.id, ZapKind.response, rpc.method ?? '', { id: rpc.id, result })))
-      } catch {
-        /* not JSON-RPC */
-      }
-    })
-  })
-
-  await page.route(/https:\/\/hanzo\.id\/.*/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sub: HUMAN_UUID, name: 'Alice Engineer', email: 'alice@hanzo.ai', owner: 'hanzo' }) }),
-  )
-  await page.route(/https:\/\/api\.hanzo\.ai\/v1\/.*/, async (route) => {
-    const req = route.request()
-    const path = new URL(req.url()).pathname
-    const json = (d: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) })
-    if (path === '/v1/account/appearance') return json({ font: 'default', density: 'default' })
-    if (path === '/v1/team/account') {
-      const rpc = (JSON.parse(req.postData() || '{}') as { method?: string }).method
-      if (rpc === 'getUserWorkspaces') return json({ result: [{ uuid: SPACE_UUID, name: 'Hanzo', url: 'hanzo', org: 'hanzo', role: 'OWNER' }] })
-      if (rpc === 'selectWorkspace') {
-        return json({ result: { token: jwt({ account: HUMAN_UUID, workspace: SPACE_UUID }), endpoint: 'wss://api.hanzo.ai/v1/team/transactor', workspace: SPACE_UUID, account: HUMAN_UUID } })
-      }
-      return json({ result: {} })
-    }
-    if (path === '/v1/team/members') {
-      return json({ members: [{ id: HUMAN_UUID, name: 'Alice Engineer', bot: false, role: 'owner', active: true, presence: 'online', personRef: `person-${HUMAN_UUID}` }], degraded: [] })
-    }
-    if (path === '/v1/team/inbox') return json({ items: [], unread: 0 })
-    if (path === '/v1/team/channels') return json({ channels: [] })
-    return json({ ok: true })
-  })
-}
+/** The shared contract harness, with this board on the transactor plane. */
+const boardHarness = (page: Page) =>
+  setupContractHarness(page, { docs: Object.values(docs(Date.now())).flat() as PlaneDoc[] })
 
 const cards = (page: Page) => page.locator('[data-slot="issue"]')
 

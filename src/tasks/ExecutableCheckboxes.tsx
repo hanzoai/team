@@ -84,7 +84,7 @@ export function ExecutableTaskRow({
       sourcePath,
       agentHandle: parsed.agentHandle,
       title: parsed.title,
-      handedOffBy: who?.label || who?.name || 'HQ Operator',
+      handedOffBy: who?.label || who?.name || 'Teammate',
     })
     onAfterDelegate?.(parsed.agentHandle, parsed.title)
   }

@@ -13,14 +13,32 @@ import {
   Pin,
   Plus,
   RefreshCw,
+  Send,
   Users,
 } from '@hanzogui/lucide-icons-2'
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { bareAccount } from '~/data/model.ts'
+import { decodeMentionsForDisplay } from '~/data/teamRest.ts'
+import { handoffSource } from '~/board.ts'
+import { useSession } from '~/data/session.tsx'
+import { useSpace } from '~/data/space.tsx'
+import { issues as readIssues } from '~/data/tracker.ts'
+import {
+  formatHandoff,
+  handoffLabels,
+  handoffNextAction,
+  handoffOriginHref,
+  handoffWaitingOn,
+  type HandoffRecord,
+} from '~/handoff/handoff.ts'
+import { HandoffNotPosted, sendHandoff } from '~/handoff/send.ts'
+import { resendHandoffPost, useRoomHandoffs } from '~/handoff/store.ts'
+import { useBoard, useCrew, useProjects } from '~/serve.tsx'
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
+import { useWidth } from '~/shell/useWidth.ts'
 import { chatMaxWidthCssFor, useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring } from '~/theme/theme.ts'
 import {
@@ -35,7 +53,12 @@ import {
   useWorkspace,
   type RosterMember,
 } from '~/workspace/store.ts'
+import { NewIssueModal } from '~/tracker/NewIssueModal.tsx'
+import type { ChatSource } from '~/tracker/source.ts'
+import { isBot } from './bots.ts'
+import { HandoffModal, type HandoffSubmit } from './HandoffModal.tsx'
 import { MessageCard } from './MessageCard.tsx'
+import { NotSent, postHandoffMessage as postToRoom } from './NotSent.tsx'
 import { PowerComposer } from './PowerComposer.tsx'
 
 function resolveMember(roster: readonly RosterMember[], authorId: string): RosterMember {
@@ -54,6 +77,9 @@ function resolveMember(roster: readonly RosterMember[], authorId: string): Roste
   }
 }
 
+/** Below this header width the tools are icons only. */
+const COMPACT_HEADER = 640
+
 export function EngineeringStage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -68,8 +94,9 @@ export function EngineeringStage() {
     hydrateError,
     loadingRooms,
     roomErrors,
+    currentUser,
   } = useWorkspace()
-  const { settings } = useTeamSettings()
+  const { settings, chat } = useTeamSettings()
   const maxChatWidth = chatMaxWidthCssFor(settings.chatWidth)
   const isCompact = settings.messageDensity === 'compact'
 
@@ -78,6 +105,36 @@ export function EngineeringStage() {
   const [creatingErr, setCreatingErr] = useState<string | null>(null)
   const [resolvingDm, setResolvingDm] = useState(false)
   const dmOpenedRef = useRef<string | null>(null)
+
+  // `?msg=<id>` is a link to one message; `?thread=<id>` to a message's thread.
+  const [searchParams] = useSearchParams()
+  // A thread link highlights the thread's parent in the room and opens the thread;
+  // its `msg` (the reply) is highlighted inside the thread pane.
+  const threadAsked = searchParams.get('thread')
+  const focusId = threadAsked ?? searchParams.get('msg') ?? undefined
+
+  // Filing an issue from this room: the real board, with the room (and message) as its source.
+  // The one way to pick the board a handoff or task is filed on.
+  const { guest } = useSession()
+  const { plane } = useSpace()
+  const board = handoffSource(useBoard(), guest)
+  const crew = useCrew()
+  const allProjects = useProjects().data
+  const projectChoices = useMemo(
+    () =>
+      (allProjects ?? [])
+        .filter((p) => !p.archived)
+        .map((p) => ({ id: p._id, name: p.name, identifier: p.identifier })),
+    [allProjects],
+  )
+  // The header measures itself: below this width the tools drop their words
+  // (keeping their names for a reader) so the room's name is never overdrawn.
+  const [headerWidth, onHeaderLayout] = useWidth()
+  const compactHeader = headerWidth < COMPACT_HEADER
+  const [issueDraft, setIssueDraft] = useState<{ title: string; description: string; source: ChatSource } | null>(null)
+  // The handoff this dialog filed whose message did not post: Send again posts it.
+  const [unposted, setUnposted] = useState<HandoffRecord | null>(null)
+  const [handoffDraft, setHandoffDraft] = useState<{ text: string; messageId?: string; ownerId?: string } | null>(null)
 
   const isDmShortcut = Boolean(id && (id.startsWith('with-') || id.startsWith('dm-')))
 
@@ -103,6 +160,9 @@ export function EngineeringStage() {
     channels.find((c) => c.kind === 'channel') ??
     channels[0] ??
     null
+  const roomHandoffs = useRoomHandoffs(room?.id)
+  // What is still open: an approved (finished) handoff has nothing left to say here.
+  const openHandoffs = roomHandoffs.filter((h) => h.meta.approvalState !== 'approved')
 
   // Track active room & load its real messages from `/v1/team/channels/:id/messages`
   useEffect(() => {
@@ -112,6 +172,22 @@ export function EngineeringStage() {
     }
     return () => setActiveRoomId(null)
   }, [room?.id])
+
+  const focusLoaded = Boolean(focusId && room && messages.some((m) => m.roomId === room.id && m.id === focusId))
+  // The room's page has been read (`false`, not merely not started).
+  const roomRead = Boolean(room && loadingRooms[room.id] === false)
+  // A link to a message this page does not hold says so, rather than landing nowhere.
+  const focusMissing = Boolean(focusId && roomRead && !focusLoaded)
+  useEffect(() => {
+    if (!focusLoaded || !room) return
+    document.querySelector(`[data-testid="message-row-${CSS.escape(focusId!)}"]`)?.scrollIntoView({ block: 'center' })
+  }, [focusLoaded, focusId, room?.id])
+  // A thread link opens its thread once the room is read, whether or not the
+  // message it answers is in the loaded page (the thread pane says which).
+  useEffect(() => {
+    if (!threadAsked || !room || !roomRead) return
+    openThreadPane(room.id, threadAsked)
+  }, [threadAsked, room?.id, roomRead])
 
   if (hydrating && channels.length === 0) {
     return (
@@ -226,6 +302,67 @@ export function EngineeringStage() {
   const huddleActive = connectedVoiceId === room.id && (voiceStatus === 'connected' || voiceStatus === 'connecting')
   const loadingRoom = Boolean(loadingRooms[room.id])
   const roomError = roomErrors[room.id] || ''
+  const roomLabel = isDm ? room.name : `#${room.name}`
+  const fileIssue = board?.add
+    ? (title: string, description: string, messageId?: string) =>
+        setIssueDraft({
+          title: title.slice(0, 120),
+          description,
+          source: { roomId: room.id, roomName: roomLabel, ...(messageId ? { messageId } : {}) },
+        })
+    : undefined
+
+  // Hand off from this room: the one shared sequence (send.ts), filed on the board
+  // when a project is chosen so the record links to the issue it created.
+  /** The real key of an issue just filed (`ENG-8`), read back from the board. */
+  const keyOf = async (projectId: string, identifier: string, issueId: string): Promise<string | undefined> => {
+    if (!plane) return undefined
+    const made = (await readIssues(plane, projectId)).find((i) => i._id === issueId)
+    return made ? `${identifier}-${made.number}` : undefined
+  }
+  const submitHandoff = async (payload: HandoffSubmit) => {
+    // The issue was filed and recorded but its message did not post: Send again
+    // posts that message, and files nothing a second time.
+    if (unposted) {
+      await resendHandoffPost(unposted, postToRoom)
+      setUnposted(null)
+      return
+    }
+    const project = payload.projectId ? projectChoices.find((p) => p.id === payload.projectId) : undefined
+    const add = board?.add
+    try {
+      await sendHandoff(
+        {
+          title: payload.title,
+          brief: payload.brief,
+          owner: payload.owner,
+          handedOffBy: currentUser?.name || 'Teammate',
+          approvalRequired: payload.approvalRequired,
+          nextAction: payload.nextAction,
+          room: { id: room.id, name: roomLabel },
+          ...(handoffDraft?.messageId ? { sourceMessageId: handoffDraft.messageId } : {}),
+        },
+        postToRoom,
+        {
+          track:
+            add && project
+              ? async (meta) => {
+                  const issueId = await add('progress', payload.title, {
+                    description: formatHandoff(payload.brief, meta),
+                    assigneeId: payload.owner.id,
+                    labels: handoffLabels([], meta.approvalState, false),
+                    project: project.id,
+                  })
+                  return { issueId, issueKey: await keyOf(project.id, project.identifier, issueId) }
+                }
+              : undefined,
+        },
+      )
+    } catch (e) {
+      if (e instanceof HandoffNotPosted) setUnposted(e.record)
+      throw e
+    }
+  }
 
   return (
     <YStack flex={1} minW={0} minH={0} style={{ backgroundColor: paint.panel }} data-testid="engineering-main-stage">
@@ -238,6 +375,8 @@ export function EngineeringStage() {
         gap={10}
         borderBottomWidth={1}
         style={{ backgroundColor: paint.panel, borderBottomColor: paint.rule }}
+        data-testid="chat-room-header"
+        onLayout={onHeaderLayout}
       >
         <XStack items="center" gap={8} flex={1} minW={0}>
           {isDm && dmMember ? (
@@ -256,7 +395,7 @@ export function EngineeringStage() {
             </XStack>
           )}
 
-          {room.topic ? (
+          {room.topic && !compactHeader ? (
             <>
               <YStack width={1} height={14} style={{ backgroundColor: paint.rule }} shrink={0} />
               <SizableText fontSize={12} style={{ color: paint.dim }} numberOfLines={1} flex={1}>
@@ -275,6 +414,7 @@ export function EngineeringStage() {
             icon={<PhoneCall size={12} color={huddleActive ? paint.speaking : paint.mute} />}
             onPress={() => void (huddleActive ? leaveVoiceRoom() : joinVoiceRoom(room.id))}
             testId="header-huddle-btn"
+            compact={compactHeader}
           />
           <HeaderToolPill
             active={pinsOpen}
@@ -282,6 +422,7 @@ export function EngineeringStage() {
             icon={<Pin size={12} color={pinsOpen ? paint.ink : paint.mute} />}
             onPress={() => setPinsOpen((v) => !v)}
             testId="header-pinned-btn"
+            compact={compactHeader}
           />
           <HeaderToolPill
             active={rightPaneMode === 'thread'}
@@ -293,16 +434,64 @@ export function EngineeringStage() {
               else navigate('/threads')
             }}
             testId="header-threads-btn"
+            compact={compactHeader}
           />
-          <HeaderToolPill
-            active={rightPaneMode === 'roster'}
-            label="Roster"
-            icon={<Users size={12} color={rightPaneMode === 'roster' ? paint.ink : paint.mute} />}
-            onPress={toggleRosterPane}
-            testId="chat-header-members-trigger"
-          />
+          {/* A narrow screen has no roster column to toggle, so no Roster control. */}
+          {compactHeader ? null : (
+            <HeaderToolPill
+              active={rightPaneMode === 'roster'}
+              label="Roster"
+              icon={<Users size={12} color={rightPaneMode === 'roster' ? paint.ink : paint.mute} />}
+              onPress={toggleRosterPane}
+              testId="chat-header-members-trigger"
+            />
+          )}
         </XStack>
       </XStack>
+
+      {/* Work handed off from this room: who owns it now and what happens next */}
+      {openHandoffs.length > 0 ? (
+        <YStack
+          data-testid="room-handoff-strip"
+          px={16}
+          py={6}
+          gap={4}
+          borderBottomWidth={1}
+          style={{ backgroundColor: paint.card, borderBottomColor: paint.rule }}
+        >
+          {openHandoffs.slice(0, 3).map((h) => {
+            const to = h.meta.approvalState === 'pending' ? '/inbox?view=approvals' : (handoffOriginHref(h) ?? '/inbox?view=approvals')
+            return (
+              <XStack key={h.id} items="flex-start" gap={8} py={2} flexWrap="wrap" data-testid={`room-handoff-${h.id}`}>
+                <XStack
+                  {...press(() => navigate(to), `Review handoff ${h.title}`)}
+                  flex={1}
+                  minW={240}
+                  items="flex-start"
+                  gap={6}
+                  rounded={4}
+                  hoverStyle={{ background: paint.hover }}
+                  focusVisibleStyle={ring}
+                >
+                  <YStack pt={3}>
+                    <Send size={11} color={paint.mute} />
+                  </YStack>
+                  {/* Two lines, so the next action is never squeezed off a narrow screen. */}
+                  <YStack flex={1} minW={0}>
+                    <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }} numberOfLines={1}>
+                      {`${handoffWaitingOn(h.meta)} · ${h.title}`}
+                    </SizableText>
+                    <SizableText fontSize={12} style={{ color: paint.dim }} numberOfLines={2}>
+                      {`Next action: ${handoffNextAction(h.meta)}`}
+                    </SizableText>
+                  </YStack>
+                </XStack>
+                {h.notPosted ? <NotSent record={h} /> : null}
+              </XStack>
+            )
+          })}
+        </YStack>
+      ) : null}
 
       {/* Optional Pinned Messages Strip */}
       {pinsOpen ? (
@@ -392,6 +581,14 @@ export function EngineeringStage() {
             </XStack>
           ) : null}
 
+          {focusMissing ? (
+            <XStack px={18} py={8} data-testid="focus-not-loaded" role="status">
+              <SizableText fontSize={12.5} style={{ color: paint.dim }}>
+                This message is older than what's loaded here.
+              </SizableText>
+            </XStack>
+          ) : null}
+
           {loadingRoom && roomMessages.length === 0 ? (
             <YStack px={18} py={20}>
               <SizableText fontSize={13} style={{ color: paint.dim }}>
@@ -413,9 +610,25 @@ export function EngineeringStage() {
                   message={msg}
                   author={author}
                   roster={roster}
-                  roomLabel={isDm ? room.name : `#${room.name}`}
+                  roomLabel={roomLabel}
                   density={settings.messageDensity}
                   renderMath={settings.renderMarkdownAndMath}
+                  focused={msg.id === focusId}
+                  onHandoff={(m) =>
+                    setHandoffDraft({
+                      text: decodeMentionsForDisplay(m.body, roster),
+                      messageId: m.id,
+                      ownerId: isBot(author) ? author.id : undefined,
+                    })
+                  }
+                  onCreateIssue={
+                    fileIssue
+                      ? (m) => {
+                          const text = decodeMentionsForDisplay(m.body, roster)
+                          fileIssue(text.split('\n')[0] ?? '', text, m.id)
+                        }
+                      : undefined
+                  }
                 />
               )
             })
@@ -424,7 +637,45 @@ export function EngineeringStage() {
       </ScrollArea>
 
       {/* Mattermost × Hanzo Power Composer */}
-      <PowerComposer roomId={room.id} roomName={room.name} isDm={isDm} />
+      <PowerComposer
+        roomId={room.id}
+        roomName={room.name}
+        isDm={isDm}
+        onIssue={fileIssue ? (title) => fileIssue(title, '') : undefined}
+      />
+
+      {handoffDraft ? (
+        <HandoffModal
+          initialText={handoffDraft.text}
+          people={roster.map((m) => ({ id: m.id, name: m.name, avatar: m.avatar, bot: isBot(m), gone: m.active === false || undefined }))}
+          defaultOwnerId={handoffDraft.ownerId}
+          unpickable={[currentUser?.accountId || currentUser?.id || ''].filter(Boolean)}
+          defaultApprovalRequired={chat.approvalMode !== 'auto'}
+          projects={board?.add ? projectChoices : []}
+          roomLabel={roomLabel}
+          resend={unposted !== null}
+          onSubmit={submitHandoff}
+          onClose={() => {
+            setHandoffDraft(null)
+            setUnposted(null)
+          }}
+        />
+      ) : null}
+
+      {issueDraft && board?.add ? (
+        <NewIssueModal
+          initialStatus="todo"
+          initialTitle={issueDraft.title}
+          initialDescription={issueDraft.description}
+          sourceLink={issueDraft.source}
+          people={crew}
+          projects={projectChoices}
+          onCreate={async (status, title, patch) => {
+            await board.add!(status, title, patch)
+          }}
+          onClose={() => setIssueDraft(null)}
+        />
+      ) : null}
     </YStack>
   )
 }
@@ -436,6 +687,7 @@ function HeaderToolPill({
   accent,
   onPress,
   testId,
+  compact = false,
 }: {
   label: string
   icon: React.ReactNode
@@ -443,6 +695,8 @@ function HeaderToolPill({
   accent?: boolean
   onPress: () => void
   testId: string
+  /** Icon only; the label stays the control's accessible name. */
+  compact?: boolean
 }) {
   return (
     <XStack
@@ -462,6 +716,7 @@ function HeaderToolPill({
       data-testid={testId}
     >
       {icon}
+      {compact ? null : (
       <SizableText
         fontSize={11.5}
         fontWeight="500"
@@ -469,6 +724,7 @@ function HeaderToolPill({
       >
         {label}
       </SizableText>
+      )}
     </XStack>
   )
 }
