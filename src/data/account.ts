@@ -127,6 +127,29 @@ export const landingSlug = (search: string): string | null => {
   return SLUG.test(slug) ? slug : null
 }
 
+/**
+ * The home org this client reads from an IAM access token: the first entry of
+ * its `orgs` claim, never `owner` (which names the app the person signed in
+ * through). The server decides the tenant itself, with
+ * `VerifiedIdentity.Home()` after its tenancy filtering, so this is a
+ * client-side guess at the same answer, used for one thing only: to decide
+ * whether the billing plan's numbers may be shown beside a space. A mismatch
+ * only hides numbers; it never grants or refuses anything. Null when the token
+ * carries no such claim or is not a JWT.
+ */
+export const homeOrg = (token: string | null | undefined): string | null => {
+  const body = token?.split('.')[1]
+  if (!body) return null
+  try {
+    const json = atob(body.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(body.length / 4) * 4, '='))
+    const orgs = (JSON.parse(json) as { orgs?: unknown }).orgs
+    const first = Array.isArray(orgs) ? (orgs[0] as { org?: unknown } | undefined) : undefined
+    return typeof first?.org === 'string' && first.org ? first.org : null
+  } catch {
+    return null
+  }
+}
+
 /** Where a landing link leaves this person, and what to tell them. */
 export type Landed = { slug: string; notice: string | null }
 

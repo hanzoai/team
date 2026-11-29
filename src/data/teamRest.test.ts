@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { decodeMentionsForDisplay, encodeMentionsForApi, teamAvatarUrl } from './teamRest.ts'
+import { decodeMentionsForDisplay, encodeMentionsForApi, planOf, teamAvatarUrl } from './teamRest.ts'
 
 const DEV_UUID = '11111111-2222-3333-4444-555555555555'
 const ADA_UUID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
@@ -66,4 +66,18 @@ test('teamAvatarUrl resolves blob ids and preserves absolute URLs', () => {
   assert.equal(teamAvatarUrl('space-1', '/agents/dev.png'), '/agents/dev.png')
   assert.match(teamAvatarUrl('space-1', 'blob-123') ?? '', /\/v1\/team\/files\/space-1\/avatar\?file=blob-123$/)
   assert.equal(teamAvatarUrl('', 'blob-123'), undefined)
+})
+
+test('planOf reads the backend plan shape, guestLimit included', () => {
+  const wire = { plan: 'pro', active: true, seats: 3, guests: 2, guestLimit: 3, upgradeUrl: 'https://billing.hanzo.ai' }
+  assert.deepEqual(planOf(wire), wire)
+  // No cap on the plan: the key is absent, not a zero cap.
+  assert.equal('guestLimit' in planOf({ ...wire, guestLimit: undefined }), false)
+  // An unverifiable licence is an empty plan, kept empty.
+  assert.equal(planOf({ ...wire, plan: '' }).plan, '')
+})
+
+test('planOf refuses an answer with no seat count rather than reading it as zero', () => {
+  assert.throws(() => planOf({ plan: 'pro', active: true, upgradeUrl: '' }), /no seat count/)
+  assert.throws(() => planOf(null), /no seat count/)
 })
