@@ -3,7 +3,73 @@
 mod dock_icon;
 mod hanzod;
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{LogicalPosition, LogicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+const LOGIN_BOUNDS: (f64, f64, f64, f64) = (440.0, 600.0, 360.0, 460.0);
+const MINI_BOUNDS: (f64, f64, f64, f64) = (340.0, 560.0, 320.0, 420.0);
+const WORKSPACE_BOUNDS: (f64, f64, f64, f64) = (1280.0, 800.0, 760.0, 500.0);
+
+fn compute_clamped_window_bounds(
+    desired_w: f64,
+    desired_h: f64,
+    desired_min_w: f64,
+    desired_min_h: f64,
+    work_x: f64,
+    work_y: f64,
+    work_w: f64,
+    work_h: f64,
+) -> (f64, f64, f64, f64, f64, f64) {
+    let margin = 48.0;
+    let max_w = (work_w - margin).min(work_w * 0.90).max(320.0).min(work_w).floor();
+    let max_h = (work_h - margin).min(work_h * 0.90).max(380.0).min(work_h).floor();
+    let min_w = desired_min_w.min(max_w).floor();
+    let min_h = desired_min_h.min(max_h).floor();
+    let w = desired_w.min(max_w).max(min_w).floor();
+    let h = desired_h.min(max_h).max(min_h).floor();
+    let x = (work_x + ((work_w - w) / 2.0).max(8.0)).floor();
+    let y = (work_y + ((work_h - h) / 2.0).max(8.0)).floor();
+    (w, h, min_w, min_h, x, y)
+}
+
+fn clamp_and_center_window(
+    window: &WebviewWindow,
+    desired_w: f64,
+    desired_h: f64,
+    desired_min_w: f64,
+    desired_min_h: f64,
+) {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(mon) = monitor else {
+        let _ = window.set_min_size(Some(LogicalSize::new(desired_min_w, desired_min_h)));
+        let _ = window.set_size(LogicalSize::new(desired_w, desired_h));
+        let _ = window.center();
+        return;
+    };
+    let scale = mon.scale_factor().max(0.5);
+    let area = mon.work_area();
+    let work_x = area.position.x as f64 / scale;
+    let work_y = area.position.y as f64 / scale;
+    let work_w = area.size.width as f64 / scale;
+    let work_h = area.size.height as f64 / scale;
+
+    let (w, h, min_w, min_h, x, y) = compute_clamped_window_bounds(
+        desired_w,
+        desired_h,
+        desired_min_w,
+        desired_min_h,
+        work_x,
+        work_y,
+        work_w,
+        work_h,
+    );
+    let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+    let _ = window.set_size(LogicalSize::new(w, h));
+    let _ = window.set_position(LogicalPosition::new(x, y));
+}
 
 #[tauri::command]
 async fn team_hanzod_status() -> Result<serde_json::Value, String> {
@@ -89,28 +155,42 @@ fn apply_windows_dwm_chrome(window: &tauri::WebviewWindow) {
 #[tauri::command]
 fn team_set_window_mode(window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
     if mode == "login" {
-        let _ = window.set_min_size(Some(tauri::LogicalSize::new(400.0, 560.0)));
-        window
-            .set_size(tauri::LogicalSize::new(460.0, 640.0))
-            .map_err(|e| e.to_string())?;
-        let _ = window.center();
-    } else if mode == "mini" {
-        let _ = window.set_min_size(Some(tauri::LogicalSize::new(320.0, 420.0)));
-        window
-            .set_size(tauri::LogicalSize::new(340.0, 560.0))
-            .map_err(|e| e.to_string())?;
-    } else {
-        let _ = window.set_min_size(Some(tauri::LogicalSize::new(900.0, 600.0)));
-        let needs_expand = window
-            .inner_size()
-            .map(|sz| sz.width < 900 || sz.height < 600)
-            .unwrap_or(true);
-        if needs_expand {
-            window
-                .set_size(tauri::LogicalSize::new(1440.0, 900.0))
-                .map_err(|e| e.to_string())?;
-            let _ = window.center();
+        if window.is_maximized().unwrap_or(false) {
+            let _ = window.unmaximize();
         }
+        clamp_and_center_window(
+            &window,
+            LOGIN_BOUNDS.0,
+            LOGIN_BOUNDS.1,
+            LOGIN_BOUNDS.2,
+            LOGIN_BOUNDS.3,
+        );
+    } else if mode == "mini" {
+        if window.is_maximized().unwrap_or(false) {
+            let _ = window.unmaximize();
+        }
+        clamp_and_center_window(
+            &window,
+            MINI_BOUNDS.0,
+            MINI_BOUNDS.1,
+            MINI_BOUNDS.2,
+            MINI_BOUNDS.3,
+        );
+    } else {
+        if window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+            let _ = window.set_min_size(Some(LogicalSize::new(
+                WORKSPACE_BOUNDS.2,
+                WORKSPACE_BOUNDS.3,
+            )));
+            return Ok(());
+        }
+        clamp_and_center_window(
+            &window,
+            WORKSPACE_BOUNDS.0,
+            WORKSPACE_BOUNDS.1,
+            WORKSPACE_BOUNDS.2,
+            WORKSPACE_BOUNDS.3,
+        );
     }
     Ok(())
 }
@@ -330,10 +410,10 @@ fn main() {
 
             let mut builder = WebviewWindowBuilder::new(app, "main", start_url)
                 .title("Hanzo Team")
-                .inner_size(1440.0, 900.0)
-                .min_inner_size(900.0, 600.0)
+                .inner_size(WORKSPACE_BOUNDS.0, WORKSPACE_BOUNDS.1)
+                .min_inner_size(WORKSPACE_BOUNDS.2, WORKSPACE_BOUNDS.3)
                 .resizable(true)
-                .center()
+                .visible(false)
                 .initialization_script(hanzod::HANZOD_INIT_SCRIPT)
                 .initialization_script(HANZO_SHELL_CHROME_SCRIPT);
 
@@ -365,9 +445,17 @@ fn main() {
             }
 
             let window = builder.build()?;
+            clamp_and_center_window(
+                &window,
+                WORKSPACE_BOUNDS.0,
+                WORKSPACE_BOUNDS.1,
+                WORKSPACE_BOUNDS.2,
+                WORKSPACE_BOUNDS.3,
+            );
             #[cfg(target_os = "windows")]
             apply_windows_dwm_chrome(&window);
-            let _ = window;
+            let _ = window.show();
+            let _ = window.set_focus();
 
             Ok(())
         })
