@@ -379,6 +379,48 @@ export function billingUrl(org?: string | null): string {
   return `${HANZO_PAY_URL}?org=${encodeURIComponent(clean)}`
 }
 
+export type TeamPlanSlug = 'team' | 'team-premium' | 'pro-3x' | 'founders-edition'
+
+function cleanBillingOrg(org?: string | null): string | null {
+  const clean = org?.trim()
+  if (!clean) return null
+  const lower = clean.toLowerCase()
+  if (lower === 'local' || lower === 'personal' || lower === 'hanzo') return null
+  return clean
+}
+
+function teamReturnOrigin(origin?: string | null): string {
+  const clean = origin?.trim()
+  if (clean && /^https?:\/\//i.test(clean)) return `${clean.replace(/\/+$/, '')}/`
+  return 'https://hanzo.team/'
+}
+
+/** Build a canonical hanzo.ai/pay/cart checkout URL for a verified Hanzo Commerce plan slug. */
+export function teamCheckoutUrl(
+  plan: TeamPlanSlug,
+  opts: { org?: string | null; origin?: string | null; interval?: 'month' | 'year' } = {},
+): string {
+  const url = new URL(`${HANZO_PAY_URL}/cart`)
+  url.searchParams.set('plan', plan)
+  if (opts.interval) url.searchParams.set('interval', opts.interval)
+  const org = cleanBillingOrg(opts.org)
+  if (org) url.searchParams.set('org', org)
+  url.searchParams.set('returnUrl', teamReturnOrigin(opts.origin))
+  return url.toString()
+}
+
+/** Build a canonical hanzo.ai/pay subpath URL (top-up, invoices, usage, or billing home). */
+export function billingSubpathUrl(
+  subpath: '' | '/amount/card' | '/invoices' | '/usage' = '',
+  opts: { org?: string | null; origin?: string | null } = {},
+): string {
+  const url = new URL(`${HANZO_PAY_URL}${subpath}`)
+  const org = cleanBillingOrg(opts.org)
+  if (org) url.searchParams.set('org', org)
+  url.searchParams.set('returnUrl', teamReturnOrigin(opts.origin))
+  return url.toString()
+}
+
 export function fontScaleFor(font: HanzoFontPreference): string {
   if (font === 'compact') return '0.92'
   if (font === 'large') return '1.08'

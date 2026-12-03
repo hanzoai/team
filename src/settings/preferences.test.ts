@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
 import {
+  billingSubpathUrl,
   billingUrl,
+  teamCheckoutUrl,
   chatMaxWidthCssFor,
   DEFAULT_APPEARANCE,
   DEFAULT_CHAT_PREFS,
@@ -118,7 +120,26 @@ test('SettingsModal routes billing through billingUrl and unifies Hanzo Dev sect
   assert.ok(modalSrc.includes('billingUrl('), 'SettingsModal must call billingUrl(')
   assert.ok(!/zen[1-5]|qwen2/i.test(combined), 'Settings must contain zero legacy zen1..zen5 or qwen2 references')
   assert.ok(workplaceSrc.includes('https://hanzo.ai/download#mobile'), 'Devices must link mobile download')
-  assert.ok(systemSrc.includes('Hanzo Team v1.1.5'), 'About must display Hanzo Team v1.1.5')
+  assert.ok(systemSrc.includes('Hanzo Team v1.1.6'), 'About must display Hanzo Team v1.1.6')
   assert.equal(DEFAULT_TEAM_SETTINGS.bridgeSlack, false, 'Bridges must never default local toggles to connected')
   assert.ok(!systemSrc.includes('badge="Connected"'), 'BridgesPanel must never hardcode badge="Connected"')
+})
+
+test('teamCheckoutUrl and billingSubpathUrl point to hanzo.ai/pay with returnUrl and omit directory orgs', () => {
+  assert.equal(
+    teamCheckoutUrl('team', { origin: 'https://hanzo.team', interval: 'year' }),
+    'https://hanzo.ai/pay/cart?plan=team&interval=year&returnUrl=https%3A%2F%2Fhanzo.team%2F',
+  )
+  assert.equal(
+    teamCheckoutUrl('team-premium', { org: 'acme', origin: 'https://hanzo.team' }),
+    'https://hanzo.ai/pay/cart?plan=team-premium&org=acme&returnUrl=https%3A%2F%2Fhanzo.team%2F',
+  )
+  assert.equal(
+    teamCheckoutUrl('team', { org: 'hanzo', origin: 'https://hanzo.team' }),
+    'https://hanzo.ai/pay/cart?plan=team&returnUrl=https%3A%2F%2Fhanzo.team%2F',
+  )
+  assert.equal(
+    billingSubpathUrl('/invoices', { org: 'acme', origin: 'https://hanzo.team' }),
+    'https://hanzo.ai/pay/invoices?org=acme&returnUrl=https%3A%2F%2Fhanzo.team%2F',
+  )
 })

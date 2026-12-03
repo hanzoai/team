@@ -283,7 +283,8 @@ export function SettingsModal(props: {
   const activeMeta = SETTINGS_NAV_ITEMS.find((n) => n.id === activeSection) ?? SETTINGS_NAV_ITEMS[0]!
   const ActiveIcon = activeMeta.icon
   const userName = props.user?.name || 'Workspace Member'
-  const orgPayHref = billingUrl(current?.org ?? props.user?.owner ?? 'hanzo')
+  const ownerOrg = props.user?.owner && props.user.owner !== 'hanzo' ? props.user.owner : null
+  const orgPayHref = billingUrl(current?.org ?? ownerOrg)
 
   return (
     <Dialog open={tab !== null} onOpenChange={(open: boolean) => !open && closeSettingsModal()}>

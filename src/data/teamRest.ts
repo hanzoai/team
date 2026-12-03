@@ -125,6 +125,25 @@ export interface TeamBillingPlanDto {
 
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null)
 
+/** Normalize legacy billing.hanzo.ai / pay.hanzo.ai URLs to canonical hanzo.ai/pay. */
+export function normalizeUpgradeUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const u = new URL(trimmed)
+    if (u.hostname === 'billing.hanzo.ai' || u.hostname === 'pay.hanzo.ai') {
+      const target = new URL('https://hanzo.ai/pay/cart')
+      u.searchParams.forEach((v, k) => target.searchParams.set(k, v))
+      if (!target.searchParams.get('plan')) target.searchParams.set('plan', 'team')
+      return target.toString()
+    }
+    return trimmed
+  } catch {
+    return trimmed
+  }
+}
+
 /**
  * Read the plan answer, refusing one without counts: a missing seat count is a
  * failed read to be said out loud, never a zero.
@@ -141,7 +160,7 @@ export function planOf(raw: unknown): TeamBillingPlanDto {
     seats,
     guests,
     ...(guestLimit ? { guestLimit } : {}),
-    upgradeUrl: typeof r.upgradeUrl === 'string' ? r.upgradeUrl : '',
+    upgradeUrl: normalizeUpgradeUrl(r.upgradeUrl),
   }
 }
 
