@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import { v1 } from '../data/api.ts'
+
 export type HanzoThemePreference = 'system' | 'light' | 'dark'
 export type HanzoDensityPreference = 'compact' | 'default' | 'spacious'
 export type HanzoFontPreference = 'compact' | 'default' | 'large'
@@ -572,7 +574,7 @@ export function resetTeamSetting<K extends keyof HanzoTeamSettings>(key: K): Han
 export async function syncAccountAppearance(token?: string | null): Promise<void> {
   if (!token || typeof fetch !== 'function') return
   try {
-    const res = await fetch('https://api.hanzo.ai/v1/account/appearance', {
+    const res = await fetch(v1('account/appearance'), {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     })

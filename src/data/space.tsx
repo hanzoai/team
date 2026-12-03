@@ -106,7 +106,7 @@ const LAST = 'team.space'
  * account row this deployment resolves a token's subject against, and a default
  * space in every org the person belongs to.
  */
-const ENROLMENT = `${team.account}/auth/openid`
+const enrolmentUrl = (): string => `${team.account}/auth/openid`
 
 export const Space = ({ children }: { children: ReactNode }) => {
   const { standing: session, guest, renew } = useSession()
@@ -279,7 +279,9 @@ export const Space = ({ children }: { children: ReactNode }) => {
       refusal,
       notice,
       enrolNow,
-      enrolment: ENROLMENT,
+      get enrolment() {
+        return enrolmentUrl()
+      },
     }),
     [standing, all, current, role, choose, plane, connection, refusal, notice, enrolNow],
   )

@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 
+import { setTeamBackend } from '../data/api.ts'
+
 import {
   billingSubpathUrl,
   billingUrl,
@@ -142,4 +144,42 @@ test('teamCheckoutUrl and billingSubpathUrl point to hanzo.ai/pay with returnUrl
     billingSubpathUrl('/invoices', { org: 'acme', origin: 'https://hanzo.team' }),
     'https://hanzo.ai/pay/invoices?org=acme&returnUrl=https%3A%2F%2Fhanzo.team%2F',
   )
+})
+
+test('syncAccountAppearance routes through local hanzod when hanzo.team.backend === hanzod', async () => {
+  const store = new Map<string, string>()
+  const prevStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const prevFetch = globalThis.fetch
+  const requested: string[] = []
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+    },
+  })
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    requested.push(String(input))
+    return new Response(JSON.stringify({ font: 'compact', density: 'compact' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
+  try {
+    setTeamBackend('hanzod')
+    await syncAccountAppearance('local-token')
+    assert.deepEqual(requested, ['http://127.0.0.1:3690/v1/account/appearance'])
+  } finally {
+    globalThis.fetch = prevFetch
+    if (prevStorage) {
+      Object.defineProperty(globalThis, 'localStorage', prevStorage)
+    } else {
+      delete (globalThis as { localStorage?: unknown }).localStorage
+    }
+  }
 })

@@ -169,7 +169,7 @@ const fallback = {
  * API host; without this the dev server answers its own index.html for every
  * call and a JSON parse fails somewhere far from the cause. It also makes the
  * issuer's credential exchange SAME-ORIGIN, which is what lets sign-in happen
- * in place on a loopback host that hanzo.id does not answer with
+ * in place on a loopback host that hanzo.ai does not answer with
  * `Access-Control-Allow-Credentials`.
  */
 const API = process.env.HANZO_API_ORIGIN || 'https://api.hanzo.ai'

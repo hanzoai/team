@@ -32,6 +32,7 @@ import {
   type ReactNode,
 } from 'react'
 
+import { v1 } from './api.ts'
 import { away, hinted, logout, loopback, silent, silentRefusal, type How, type Way } from './away.ts'
 import { brand, clientId } from './brand.ts'
 import { isDesktopApp } from './desktop.ts'
@@ -423,7 +424,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
    * Sign out where the session actually lives, and come back here.
    *
    * Not on this origin: this app signed in on hanzo.ai, so what answers it is
-   * IAM's session there and on hanzo.id, plus the tokens this browser stores.
+   * IAM's session on hanzo.ai, plus the tokens this browser stores.
    * The tokens go back first, naming the client they were minted for (this
    * brand's, `clientId`), since a revocation is checked against the client
    * that asks (RFC 7009 §2.1). Then the whole browser visits the issuer's
@@ -454,7 +455,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
       try {
         const revoke = async (token: string | null, hint: string) => {
           if (!token) return
-          await fetch('/v1/iam/oauth/revoke', {
+          await fetch(v1('iam/oauth/revoke'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',

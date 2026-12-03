@@ -60,6 +60,9 @@ test('Hanzo Team v1.1.5 4-column Discord × Slack × Linear geometry & Zen Dark 
   assert.ok(RIGHT_TSX.includes('data-testid="mattermost-thread-rhs"'))
   assert.ok(RIGHT_TSX.includes('data-testid="workforce-roster-rhs"'))
   assert.ok(SHELL_TSX.includes('data-testid="team-main-stage"'))
+  assert.ok(SIDEBAR_TSX.includes('hanzo.ai'))
+  assert.ok(!SIDEBAR_TSX.includes('hanzo.id'))
+  assert.ok(!SHELL_TSX.includes('hanzo.id'))
 })
 
 test('Hanzo Team decomplects to ONE centered Search or ask anything (Ctrl+K) omnibox in 38px top bar', () => {

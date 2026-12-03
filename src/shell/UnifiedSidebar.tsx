@@ -756,7 +756,7 @@ export function UnifiedSidebar({
                 hoverStyle={{ background: paint.rowHover }}
               >
                 <SizableText fontSize={12.5} style={{ color: paint.mute }}>
-                  Switch account (hanzo.id)
+                  Switch account (hanzo.ai)
                 </SizableText>
               </XStack>
             </YStack>
