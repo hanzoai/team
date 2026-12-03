@@ -104,8 +104,7 @@ export const loopback = (hostname: string): boolean =>
 /**
  * Where a sign-out goes, once this browser's tokens are handed back.
  *
- * The session that answers this app is IAM's, kept on each origin it signs
- * in on (hanzo.id, hanzo.ai), so ending it is a top-level visit to the
+ * The session that answers this app is IAM's, kept on hanzo.ai, so ending it is a top-level visit to the
  * issuer's logout: a navigation carries IAM's `SameSite=Lax` cookie where a
  * cross-site fetch would not. `everywhere` ends it on every sign-in origin,
  * not only the issuer's, and IAM then returns the browser to this app's own

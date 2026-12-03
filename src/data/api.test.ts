@@ -5,12 +5,14 @@ import {
   getTeamBackend,
   hanzod,
   hanzodOrigin,
+  issuer,
   resolveApiOrigin,
   setTeamBackend,
   TEAM_BACKEND_STORAGE_KEY,
   team,
   v1,
 } from './api.ts'
+import { brand } from './brand.ts'
 
 function withMockLocalStorage(fn: (store: Map<string, string>) => void): void {
   const store = new Map<string, string>()
@@ -77,4 +79,10 @@ test('exposes hanzodOrigin and local engine, bots, tasks worker, and k3s endpoin
   assert.equal(hanzod.clusterUp, 'http://127.0.0.1:3690/v1/cluster/up')
   assert.equal(hanzod.clusterDown, 'http://127.0.0.1:3690/v1/cluster/down')
   assert.equal(hanzod.k3s, 'http://127.0.0.1:3690/v1/k3s')
+})
+
+test('uses https://hanzo.ai as the unified IAM issuer and https://api.hanzo.ai for cloud API', () => {
+  assert.equal(brand.issuer, 'https://hanzo.ai')
+  assert.equal(issuer.signup, 'https://hanzo.ai/signup/hanzo-team-native')
+  assert.equal(cloudOrigin, 'https://api.hanzo.ai')
 })
