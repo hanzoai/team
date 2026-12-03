@@ -20,6 +20,15 @@ import type { ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
 import { Navigate, useParams } from 'react-router'
 
+import {
+  AppDetailScreen,
+  AppsNav,
+  AppsScreen,
+  BuildScreen,
+  ContactScreen,
+  ManageScreen,
+  PartnerScreen,
+} from '~/apps/Apps.tsx'
 import { ToHanzoBot } from '~/bots/ToHanzoBot.tsx'
 import { AgentPane, Chat, Channels } from '~/chat'
 import { CrmNav, CrmScreen, RETIRED, Retired } from '~/crm/Crm'
@@ -54,6 +63,12 @@ const chat = (view: ReactNode) => (
 
 const crm = (view: ReactNode) => (
   <Shell nav={<CrmNav />}>
+    {view}
+  </Shell>
+)
+
+const apps = (view: ReactNode) => (
+  <Shell nav={<AppsNav />}>
     {view}
   </Shell>
 )
@@ -95,12 +110,20 @@ export const routes: RouteObject[] = [
   { path: '/crm/:tab', element: crm(<CrmScreen />) },
   { path: '/crm/:tab/:id', element: crm(<CrmScreen />) },
 
+  // In-workspace Apps & Agents Marketplace (/apps)
+  { path: '/apps', element: apps(<AppsScreen />) },
+  { path: '/apps/collections/:slug', element: apps(<AppsScreen />) },
+  { path: '/apps/categories/:slug', element: apps(<AppsScreen />) },
+  { path: '/apps/manage', element: apps(<ManageScreen />) },
+  { path: '/apps/build', element: apps(<BuildScreen />) },
+  { path: '/apps/partners', element: apps(<PartnerScreen />) },
+  { path: '/apps/contact', element: apps(<ContactScreen />) },
+  { path: '/apps/:appId', element: apps(<AppDetailScreen />) },
+
   // Surfaces that held only invented content are gone; their addresses land on something real.
   { path: '/overview', element: <Navigate to="/chat" replace /> },
   { path: '/agents', element: <Navigate to="/chat" replace /> },
   { path: '/agents/:id', element: <Navigate to="/chat" replace /> },
-  { path: '/apps', element: <Navigate to="/chat" replace /> },
-  { path: '/apps/:appId', element: <Navigate to="/chat" replace /> },
   { path: '/calendar', element: <Navigate to="/chat" replace /> },
   { path: '/cal', element: <Navigate to="/chat" replace /> },
   { path: '/time', element: <Navigate to="/chat" replace /> },
