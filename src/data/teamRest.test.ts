@@ -70,7 +70,7 @@ test('teamAvatarUrl resolves blob ids and preserves absolute URLs', () => {
 
 test('planOf reads the backend plan shape, guestLimit included', () => {
   const wire = { plan: 'pro', active: true, seats: 3, guests: 2, guestLimit: 3, upgradeUrl: 'https://billing.hanzo.ai' }
-  assert.deepEqual(planOf(wire), wire)
+  assert.deepEqual(planOf(wire), { ...wire, upgradeUrl: 'https://hanzo.ai/pay/cart?plan=team' })
   // No cap on the plan: the key is absent, not a zero cap.
   assert.equal('guestLimit' in planOf({ ...wire, guestLimit: undefined }), false)
   // An unverifiable licence is an empty plan, kept empty.
@@ -80,4 +80,9 @@ test('planOf reads the backend plan shape, guestLimit included', () => {
 test('planOf refuses an answer with no seat count rather than reading it as zero', () => {
   assert.throws(() => planOf({ plan: 'pro', active: true, upgradeUrl: '' }), /no seat count/)
   assert.throws(() => planOf(null), /no seat count/)
+})
+
+test('planOf normalizes legacy billing.hanzo.ai and pay.hanzo.ai upgradeUrl to hanzo.ai/pay/cart', () => {
+  const fromLegacyPay = planOf({ plan: 'team', active: true, seats: 2, guests: 0, upgradeUrl: 'https://pay.hanzo.ai/cart?plan=team-premium' })
+  assert.equal(fromLegacyPay.upgradeUrl, 'https://hanzo.ai/pay/cart?plan=team-premium')
 })

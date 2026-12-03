@@ -9,7 +9,8 @@ import { useSession } from '~/data/session.tsx'
 import { useSpace } from '~/data/space.tsx'
 import { paint, round, rung } from '~/theme/theme.ts'
 import { InviteSection } from './Invite.tsx'
-import { billingUrl, DEFAULT_TEAM_SETTINGS, useTeamSettings } from './preferences.ts'
+import { getTeamBillingPlan, type TeamBillingPlanDto } from '~/data/teamRest.ts'
+import { billingSubpathUrl, billingUrl, DEFAULT_TEAM_SETTINGS, teamCheckoutUrl, useTeamSettings } from './preferences.ts'
 import {
   getTauriInvoke,
   SettingsRow,
@@ -389,6 +390,19 @@ export function McpZapPanel() {
 export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void }) {
   const { who, guest, depart, leave } = useSession()
   const { current } = useSpace()
+  const [livePlan, setLivePlan] = useState<TeamBillingPlanDto | null>(null)
+  useEffect(() => {
+    if (guest) return
+    let active = true
+    getTeamBillingPlan()
+      .then((plan) => {
+        if (active) setLivePlan(plan)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [guest, current?.org])
   const { settings, updateSettings, resetSetting } = useTeamSettings()
   const d = DEFAULT_TEAM_SETTINGS
   return (
@@ -472,23 +486,122 @@ export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void 
         />
 
         <SettingsRow
-          last
-          title="Usage & Billing"
-          description="Inspect Enso / Zen 6 compute credits, seats, and organization invoices."
+          title={livePlan?.plan ? `Plan: ${livePlan.plan}` : 'Hanzo Team Plans & Checkout'}
+          description={
+            livePlan
+              ? `${livePlan.seats} active seat${livePlan.seats === 1 ? '' : 's'} · ${livePlan.guests} guest${livePlan.guests === 1 ? '' : 's'}. Pay by Card, Crypto (26 assets), PayPal, or Bank Wire on hanzo.ai/pay.`
+              : 'Team ($20/seat/mo annual) or Team Premium ($100/seat/mo) — Card, Crypto (26 assets), PayPal, or Bank Wire.'
+          }
           control={
-            <Button
-              size="sm"
-              variant="outline"
-              rounded={round.field}
-              onPress={() => window.open(billingUrl(guest ? null : current?.org), '_blank', 'noopener,noreferrer')}
-            >
-              <XStack items="center" gap={5}>
+            <XStack items="center" gap={6} flexWrap="wrap">
+              <Button
+                size="sm"
+                variant="outline"
+                rounded={round.field}
+                onPress={() =>
+                  window.open(
+                    teamCheckoutUrl('team', {
+                      org: guest ? null : current?.org,
+                      origin: window.location.origin,
+                      interval: 'year',
+                    }),
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              >
+                <XStack items="center" gap={5}>
+                  <SizableText size={rung.small} style={{ color: paint.ink }}>
+                    Team · $20/seat
+                  </SizableText>
+                  <ExternalLink size={11} color={paint.mute} />
+                </XStack>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                rounded={round.field}
+                onPress={() =>
+                  window.open(
+                    teamCheckoutUrl('team-premium', {
+                      org: guest ? null : current?.org,
+                      origin: window.location.origin,
+                      interval: 'year',
+                    }),
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              >
+                <XStack items="center" gap={5}>
+                  <SizableText size={rung.small} style={{ color: paint.ink }}>
+                    Premium · $100/seat
+                  </SizableText>
+                  <ExternalLink size={11} color={paint.mute} />
+                </XStack>
+              </Button>
+            </XStack>
+          }
+        />
+
+        <SettingsRow
+          last
+          title="Usage, Credits & Invoices"
+          description="Top up prepaid compute credits, inspect usage, and download organization invoices on hanzo.ai/pay."
+          control={
+            <XStack items="center" gap={6} flexWrap="wrap">
+              <Button
+                size="sm"
+                variant="outline"
+                rounded={round.field}
+                onPress={() =>
+                  window.open(
+                    billingSubpathUrl('/amount/card', {
+                      org: guest ? null : current?.org,
+                      origin: window.location.origin,
+                    }),
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              >
                 <SizableText size={rung.small} style={{ color: paint.ink }}>
-                  Open Billing
+                  Top up
                 </SizableText>
-                <ExternalLink size={11} color={paint.mute} />
-              </XStack>
-            </Button>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                rounded={round.field}
+                onPress={() =>
+                  window.open(
+                    billingSubpathUrl('/invoices', {
+                      org: guest ? null : current?.org,
+                      origin: window.location.origin,
+                    }),
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              >
+                <SizableText size={rung.small} style={{ color: paint.ink }}>
+                  Invoices
+                </SizableText>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                rounded={round.field}
+                onPress={() => window.open(billingUrl(guest ? null : current?.org), '_blank', 'noopener,noreferrer')}
+              >
+                <XStack items="center" gap={5}>
+                  <SizableText size={rung.small} style={{ color: paint.ink }}>
+                    Open Billing
+                  </SizableText>
+                  <ExternalLink size={11} color={paint.mute} />
+                </XStack>
+              </Button>
+            </XStack>
           }
         />
       </SettingsSectionCard>
@@ -509,7 +622,7 @@ export function AboutPanel() {
           badge="Stable"
           control={
             <SizableText size={rung.body} fontWeight="600" style={{ color: paint.ink, fontFamily: 'var(--font-mono)' }}>
-              Hanzo Team v1.1.5
+              Hanzo Team v1.1.6
             </SizableText>
           }
         />

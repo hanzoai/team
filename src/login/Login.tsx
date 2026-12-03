@@ -18,6 +18,7 @@ import { gap, paint, round, rung } from '~/theme/theme.ts'
 
 import { Callback } from './Callback.tsx'
 import { cart, START } from './start.ts'
+import { TeamCheckoutLinks } from './TeamCheckoutLinks.tsx'
 
 const CALLBACK = '/auth/callback'
 const SITE = 'https://hanzo.ai'
@@ -198,6 +199,7 @@ export const Login = () => {
           Continue without signing in
         </button>
       ) : null}
+      {!isDesktopApp() ? <TeamCheckoutLinks /> : null}
     </LoginShell>
   )
 }
