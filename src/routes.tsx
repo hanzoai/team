@@ -65,6 +65,7 @@ export const routes: RouteObject[] = [
   { path: '/login', element: <Landing /> },
   { path: '/auth', element: <Landing /> },
   { path: '/auth/callback', element: <Landing /> },
+  { path: '/auth/callback/*', element: <Landing /> },
 
   // Hanzo v8.8 Core Workspaces
   { path: '/home', element: stage(<HomeWorkspace />) },

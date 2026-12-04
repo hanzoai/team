@@ -180,7 +180,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<NavEntry> = [
     id: 'access',
     group: 'System',
     label: 'Sharing & Access',
-    keywords: 'invite link guest channels sso hanzo.id account billing pay sign out',
+    keywords: 'invite link guest channels sso hanzo.ai account billing pay sign out',
     icon: ShieldCheck,
   },
   {
@@ -445,7 +445,7 @@ export function SettingsModal(props: {
               )}
             </YStack>
 
-            {/* Bottom hanzo.id Identity & Billing Footer */}
+            {/* Bottom hanzo.ai Identity & Billing Footer */}
             <XStack
               px={compact ? 4 : 12}
               py={9}
@@ -460,7 +460,7 @@ export function SettingsModal(props: {
                   {userName}
                 </Text>
                 <Text fontSize={10.5} numberOfLines={1} style={{ color: paint.dim }}>
-                  {`${props.orgName || 'Hanzo'} · hanzo.id`}
+                  {`${props.orgName || 'Hanzo'} · hanzo.ai`}
                 </Text>
               </YStack>
               <Box

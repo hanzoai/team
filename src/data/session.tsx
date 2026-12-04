@@ -33,7 +33,7 @@ import {
 } from 'react'
 
 import { v1 } from './api.ts'
-import { away, hinted, logout, loopback, silent, silentRefusal, type How, type Way } from './away.ts'
+import { away, hinted, logout, loopback, silentRefusal, type How, type Way } from './away.ts'
 import { brand, clientId } from './brand.ts'
 import { isDesktopApp } from './desktop.ts'
 import { ACCESS, follow, home } from './follow.ts'
@@ -109,44 +109,9 @@ const keepHere = () => {
 const take = (): string => {
   const where = sessionStorage.getItem(BACK)
   sessionStorage.removeItem(BACK)
-  return where ?? '/'
+  if (!where || !where.startsWith('/') || where.startsWith('//')) return '/'
+  return where
 }
-
-/**
- * ONE ASK OF hanzo.ai PER TAB. A tab with no tokens asks hanzo.ai whether the
- * person is signed in there (./away.ts `silent`), once, and never from a
- * crawler or an automated browser, which hold no session to find. Written down
- * before it is made, so it is made once; a browser that keeps no storage cannot
- * remember asking, so it never asks.
- */
-const ASKED = 'team.silent'
-const AUTOMATED = /bot|crawl|spider|slurp|preview|lighthouse|headless/i
-
-const unasked = (): boolean => {
-  if (navigator.webdriver || AUTOMATED.test(navigator.userAgent) || loopback(window.location.hostname)) return false
-  try {
-    return !sessionStorage.getItem(ASKED)
-  } catch {
-    return false
-  }
-}
-
-const asked = () => {
-  try {
-    sessionStorage.setItem(ASKED, '1')
-  } catch {
-    /* unasked() already answered no for a browser with no store */
-  }
-}
-
-/**
- * How long a signed-out tab waits between asks of hanzo.ai (`silent`). Each ask
- * is a page navigation, so it is never made more often than this.
- */
-const REASK = 60_000
-
-/** When this tab last asked hanzo.ai with no page, or was told not to yet. */
-const SILENT_AT = 'team.silent.at'
 
 /**
  * How soon a signed-in tab asks IAM about its session again when it is looked
@@ -224,12 +189,6 @@ export const Session = ({ children }: { children: ReactNode }) => {
    */
   const ended = useCallback(() => {
     iam().clearTokens()
-    asked()
-    try {
-      sessionStorage.setItem(SILENT_AT, String(Date.now()))
-    } catch {
-      /* no store: the probe could not ask anyway */
-    }
     const to = home(window.location.pathname, window.location.search)
     if (to === null) {
       drop()
@@ -266,7 +225,6 @@ export const Session = ({ children }: { children: ReactNode }) => {
       // `land` own that outcome.
       if (window.location.pathname.startsWith('/auth/')) return
       if (new URLSearchParams(window.location.search).get('from') === 'logout') {
-        asked()
         iam().clearTokens()
         drop()
         return
@@ -295,19 +253,10 @@ export const Session = ({ children }: { children: ReactNode }) => {
       } catch {
         /* ignore */
       }
-      // No tokens here, and maybe a session on hanzo.ai from any Hanzo site: ask
-      // it once, with no page (./away.ts `silent`). Signed in, `land` redeems the
-      // code; not, the callback brings the visitor back here signed out.
-      if (unasked()) {
-        asked()
-        keepHere()
-        try {
-          window.location.replace(silent(await iam().getSigninUrl({ additionalParams: { prompt: 'none' } })))
-          return
-        } catch {
-          /* no request could be made (no storage for the verifier): signed out */
-        }
-      }
+      // Stay cleanly on the signed-out landing/login view without an automatic
+      // `prompt=none` bounce redirect (which triggers Firefox bounce-tracker
+      // warnings and `/auth/callback/?error=login_required` loops). Sign-in
+      // begins interactively on https://hanzo.ai when the visitor clicks Sign in.
       drop()
     })()
   }, [adopt, drop])
@@ -331,17 +280,6 @@ export const Session = ({ children }: { children: ReactNode }) => {
           const token = await iam().getValidAccessToken().catch(() => null)
           if (token) {
             await adopt()
-            return
-          }
-          if (navigator.webdriver || AUTOMATED.test(navigator.userAgent) || loopback(window.location.hostname)) return
-          try {
-            const prevAt = Number(sessionStorage.getItem(SILENT_AT) || '0')
-            if (Date.now() - prevAt < REASK) return
-            sessionStorage.setItem(SILENT_AT, String(Date.now()))
-            keepHere()
-            window.location.replace(silent(await iam().getSigninUrl({ additionalParams: { prompt: 'none' } })))
-          } catch {
-            /* keep current signed-out view */
           }
         })()
       }

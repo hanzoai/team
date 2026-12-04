@@ -73,6 +73,8 @@ test('Hanzo Team uses a 38px browser-style tab bar with ONE left sidebar toggle 
   assert.ok(!HEADER_TSX.includes('PanelLeft'), 'top tab bar must not duplicate left sidebar toggle')
   assert.ok(!RAIL_TSX.includes('PanelRight'), 'left rail must not render a second sidebar toggle')
   assert.ok(!SIDEBAR_TSX.includes('data-testid="sidebar-find-input"'))
+  const SESSION_TSX = readFileSync(new URL('../data/session.tsx', import.meta.url), 'utf8')
+  assert.ok(!SESSION_TSX.includes("prompt: 'none'"), 'session must not trigger automatic prompt=none bounce redirects')
 })
 
 test('Every source file under src/ is strictly <= 1,000 lines', () => {

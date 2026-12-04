@@ -121,7 +121,7 @@ export const MAIN_BENEFITS: readonly NavFeature[] = [
   { id: 'save-money', label: 'Save money', icon: DollarSign, showcaseId: 'home', summary: 'Replace Slack, Linear, Notion, Loom, Calendly, Airtable, and CRM seats with one $20/seat/mo suite.' },
   { id: 'graph-db', label: 'Graph DB', icon: AtSign, showcaseId: 'docs', summary: 'Every @mention links people, channels, docs, tasks, and deals in one unified workspace graph.' },
   { id: 'autotagging', label: 'Autotagging', icon: Tag, showcaseId: 'mail', summary: 'Automatic lane classification and smart tags keep mail, docs, and tasks organized without manual rules.' },
-  { id: 'permissions', label: 'Permissions', icon: Lock, showcaseId: 'crm', summary: 'Organization-scoped RBAC backed by Hanzo IAM (hanzo.id) SSO and KMS secret isolation.' },
+  { id: 'permissions', label: 'Permissions', icon: Lock, showcaseId: 'crm', summary: 'Organization-scoped RBAC backed by Hanzo IAM (hanzo.ai) SSO and KMS secret isolation.' },
   { id: 'event-system', label: 'Event system', icon: Zap, screenshot: '/landing/agents.png', summary: 'Real-time ZAP event bus triggers agent routines, notifications, and cross-surface updates in milliseconds.' },
   { id: 'omnisearch', label: 'Omnisearch', icon: Search, showcaseId: 'home', summary: 'Instant Cmd+K / Search mode across every document, channel, design, sheet, email, and task.' },
 ]

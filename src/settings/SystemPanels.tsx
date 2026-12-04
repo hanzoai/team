@@ -411,17 +411,17 @@ export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void 
 
       <SettingsSectionCard
         title="Sharing & Workspace Access"
-        description="Guest channel boundaries and hanzo.id SSO."
+        description="Guest channel boundaries and hanzo.ai SSO."
       >
         <SettingsRow
-          title="Single Sign-On via hanzo.id"
+          title="Single Sign-On via hanzo.ai"
           description="Require verified Hanzo IAM passkey, OIDC, or GitHub SSO for organization members."
-          badge="hanzo.id"
+          badge="hanzo.ai"
           modified={settings.ssoEnforced !== d.ssoEnforced}
           onReset={() => resetSetting('ssoEnforced')}
           control={
             <SettingsSwitch
-              label="Require SSO via hanzo.id"
+              label="Require SSO via hanzo.ai"
               checked={settings.ssoEnforced}
               onChange={(ssoEnforced) => updateSettings({ ssoEnforced })}
             />
@@ -450,7 +450,7 @@ export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void 
       >
         <SettingsRow
           title={guest ? 'Local Guest Workspace' : (who?.label || who?.name || 'Signed in')}
-          description={guest ? 'Offline local scratch mode — sign in with hanzo.id to access live workspaces and bots.' : (who?.email ?? current?.org ?? 'hanzo.id')}
+          description={guest ? 'Offline local scratch mode — sign in with hanzo.ai to access live workspaces and bots.' : (who?.email ?? current?.org ?? 'hanzo.ai')}
           control={
             <XStack items="center" gap={8}>
               {guest ? (
@@ -464,7 +464,7 @@ export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void 
                   }}
                 >
                   <SizableText size={rung.small} style={{ color: paint.ink }}>
-                    Sign in (hanzo.id)
+                    Sign in (hanzo.ai)
                   </SizableText>
                 </Button>
               ) : (

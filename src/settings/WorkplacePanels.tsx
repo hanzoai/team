@@ -448,7 +448,7 @@ export function ModelsProvidersPanel() {
           title="Hanzo Bot Worker & Provider Credentials"
           description={
             standing !== 'in' || guest
-              ? 'Sign in with hanzo.id to connect organization model providers and workspace bots.'
+              ? 'Sign in with hanzo.ai to connect organization model providers and workspace bots.'
               : hydrating
                 ? 'Checking workspace bot roster…'
                 : workspaceBots.length > 0

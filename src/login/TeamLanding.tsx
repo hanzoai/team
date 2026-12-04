@@ -830,7 +830,7 @@ export function TeamLanding() {
                   ['Hanzo App', 'https://hanzo.app'],
                   ['Hanzo Bot', 'https://hanzo.bot'],
                   ['Hanzo Cloud', 'https://cloud.hanzo.ai'],
-                  ['Hanzo IAM', 'https://hanzo.id'],
+                  ['Hanzo IAM', 'https://hanzo.ai'],
                   ['Documentation', 'https://docs.hanzo.team'],
                 ]}
               />
