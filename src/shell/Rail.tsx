@@ -11,7 +11,7 @@ import { SizableText, Tooltip, TooltipContent, TooltipTrigger, XStack, YStack } 
 import {
   Check,
   HelpCircle,
-  PanelRight,
+  MoreHorizontal,
   Plus,
   Search,
   Settings,
@@ -21,7 +21,7 @@ import { useLocation } from 'react-router'
 
 import { openSettingsModal } from '~/settings/SettingsModal.tsx'
 import { paint, ring, round } from '~/theme/theme.ts'
-import { selectGuildOrg, toggleSplitAgentPane, useWorkspace } from '~/workspace/store.ts'
+import { selectGuildOrg, useWorkspace } from '~/workspace/store.ts'
 import type { RailAccountMenuProps } from './BusinessHeader.tsx'
 import { openConnectModal } from './ConnectOrgModal.tsx'
 import { openCreateModal } from './CreateModal.tsx'
@@ -53,14 +53,20 @@ export function HanzoLogoMark({ size = 20 }: { size?: number }) {
   )
 }
 
-const RAIL_SURFACES = SURFACES.filter((s) => !['people', 'memory', 'bots'].includes(s.id))
+const PRIMARY_IDS = ['home', 'spaces', 'mail', 'chat', 'tracker', 'calendar', 'agents'] as const
+const PRIMARY_SURFACES = PRIMARY_IDS.map((id) => SURFACES.find((s) => s.id === id)).filter(
+  (s): s is (typeof SURFACES)[number] => Boolean(s),
+)
+const MORE_SURFACES = SURFACES.filter((s) => !(PRIMARY_IDS as readonly string[]).includes(s.id) && s.id !== 'bots')
 
 export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
   const { pathname } = useLocation()
   const { orgs, activeOrgId, inboxUnread } = useWorkspace()
   const [orgOpen, setOrgOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
 
   const currentSurface = surfaceAt(pathname)
+  const moreActive = Boolean(currentSurface && MORE_SURFACES.some((s) => s.id === currentSurface.id))
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0]
   const userInitials = (account?.user?.name || 'H')
     .split(/\s+/)
@@ -130,10 +136,9 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
 
         {/* Surface Navigation Icons */}
         <YStack items="center" width={RAIL} gap={3} data-parity-key="shell.surfaces">
-          {RAIL_SURFACES.map((surface) => {
+          {PRIMARY_SURFACES.map((surface) => {
             const Icon = surface.icon
             const active = currentSurface?.id === surface.id
-            const showDot = surface.id === 'inbox' && inboxUnread > 0
             return (
               <Tooltip key={surface.id}>
                 <TooltipTrigger>
@@ -155,46 +160,96 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
                     aria-current={active ? 'page' : undefined}
                   >
                     <Icon size={17} color={active ? paint.railFgActive : paint.railFg} />
-                    {showDot ? (
-                      <YStack
-                        position="absolute"
-                        t={6}
-                        r={6}
-                        width={6}
-                        height={6}
-                        rounded={round.pill}
-                        style={{ backgroundColor: paint.speaking }}
-                      />
-                    ) : null}
                   </YStack>
                 </TooltipTrigger>
                 <TooltipContent>{surface.label}</TooltipContent>
               </Tooltip>
             )
           })}
+
+          {/* Overflow (`···`) — Inbox, Databases, Calls, CRM, Office, Memory, People */}
+          <Popover open={moreOpen} onOpenChange={setMoreOpen} placement="right-start" allowFlip stayInFrame>
+            <Popover.Trigger asChild>
+              <YStack
+                {...press(() => setMoreOpen((v) => !v), 'More workspaces')}
+                width={STEP}
+                height={STEP}
+                rounded={10}
+                items="center"
+                justify="center"
+                position="relative"
+                style={{
+                  backgroundColor: moreActive ? paint.railActive : 'transparent',
+                  color: moreActive ? paint.railFgActive : paint.railFg,
+                }}
+                hoverStyle={moreActive ? undefined : { background: paint.hover }}
+                focusVisibleStyle={ring}
+                data-testid="rail-surface-more"
+              >
+                <MoreHorizontal size={17} color={moreActive ? paint.railFgActive : paint.railFg} />
+                {inboxUnread > 0 ? (
+                  <YStack
+                    position="absolute"
+                    t={6}
+                    r={6}
+                    width={6}
+                    height={6}
+                    rounded={round.pill}
+                    style={{ backgroundColor: paint.speaking }}
+                  />
+                ) : null}
+              </YStack>
+            </Popover.Trigger>
+            <Popover.Content
+              role="menu"
+              borderWidth={1}
+              rounded={10}
+              p={6}
+              width={200}
+              style={{ backgroundColor: paint.card, borderColor: paint.border, zIndex: 100000 }}
+            >
+              <YStack gap={2} width="100%">
+                {MORE_SURFACES.map((surface) => {
+                  const Icon = surface.icon
+                  const active = currentSurface?.id === surface.id
+                  return (
+                    <XStack
+                      key={surface.id}
+                      {...press(() => {
+                        setMoreOpen(false)
+                        onSurface(surface.path)
+                      }, surface.label)}
+                      px={8}
+                      py={6}
+                      rounded={7}
+                      items="center"
+                      justify="space-between"
+                      style={{ backgroundColor: active ? paint.rowActive : 'transparent' }}
+                      hoverStyle={{ background: paint.rowHover }}
+                      data-testid={`rail-surface-${surface.id}`}
+                    >
+                      <XStack items="center" gap={8}>
+                        <Icon size={14} color={active ? paint.ink : paint.mute} />
+                        <SizableText fontSize={12.5} fontWeight={active ? '600' : '400'} style={{ color: paint.ink }}>
+                          {surface.label}
+                        </SizableText>
+                      </XStack>
+                      {surface.id === 'inbox' && inboxUnread > 0 ? (
+                        <SizableText fontSize={11} fontWeight="600" style={{ color: paint.speaking }}>
+                          {inboxUnread}
+                        </SizableText>
+                      ) : null}
+                    </XStack>
+                  )
+                })}
+              </YStack>
+            </Popover.Content>
+          </Popover>
         </YStack>
       </YStack>
 
-      {/* Bottom: Split Agent, Org Switcher, Shortcuts, Settings/Profile */}
+      {/* Bottom: Org Switcher, Shortcuts, Settings/Profile (zero duplicate sidebar toggle) */}
       <YStack items="center" width={RAIL} gap={4} data-parity-key="shell.orgs">
-        <Tooltip>
-          <TooltipTrigger>
-            <YStack
-              {...press(() => toggleSplitAgentPane(), 'Toggle Agent split pane (⌘\\)')}
-              width={STEP}
-              height={STEP}
-              rounded={10}
-              items="center"
-              justify="center"
-              hoverStyle={{ background: paint.hover }}
-              focusVisibleStyle={ring}
-              data-testid="rail-split-agent"
-            >
-              <PanelRight size={16} strokeWidth={1.85} color={paint.railFg} />
-            </YStack>
-          </TooltipTrigger>
-          <TooltipContent>Split Agent Pane · ⌘\</TooltipContent>
-        </Tooltip>
 
         {/* Organization & Cross-App Switcher */}
         <Popover open={orgOpen} onOpenChange={setOrgOpen} placement="right-end" allowFlip stayInFrame>

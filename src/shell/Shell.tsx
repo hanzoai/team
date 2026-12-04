@@ -19,7 +19,9 @@ import { useSpace } from '~/data/space.tsx'
 import { openSettingsModal, SettingsModal, type SettingsTab } from '~/settings/SettingsModal.tsx'
 import { sidebarWidthPxFor, useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round, rung } from '~/theme/theme.ts'
-import { toggleRightThreadPane, toggleSplitAgentPane } from '~/workspace/store.ts'
+import { toggleRightThreadPane, toggleSplitAgentPane, useWorkspace } from '~/workspace/store.ts'
+import { useHomeChats } from '~/workspaces/homeChatStore.ts'
+import { useStudioFiles } from '~/workspaces/studioStore.ts'
 import { BusinessHeader } from './BusinessHeader.tsx'
 import { ConnectOrgModal, openConnectModal } from './ConnectOrgModal.tsx'
 import { CreateModal } from './CreateModal.tsx'
@@ -28,6 +30,7 @@ import { press } from './press.ts'
 import { Rail } from './Rail.tsx'
 import { RightPane } from './RightPane.tsx'
 import { surfaceAt } from './surfaces.ts'
+import { closeTab, openNewTab, syncTabWithLocation, useWorkspaceTabs, type TabIconKind } from './tabsStore.ts'
 import { matchTeamShortcut, TEAM_SHORTCUTS } from './unified.ts'
 import { UnifiedSidebar } from './UnifiedSidebar.tsx'
 import { useWidth } from './useWidth.ts'
@@ -53,6 +56,10 @@ export const Shell = ({ children }: ShellProps) => {
   const { who, leave, guest } = useSession()
   const { all, current, choose } = useSpace()
   const { settings } = useTeamSettings()
+  const { channels, spaces } = useWorkspace()
+  const { files: studioFiles } = useStudioFiles()
+  const { conversations: homeChats, activeId: activeHomeChatId } = useHomeChats()
+  const { tabs, activeId: activeTabId } = useWorkspaceTabs()
 
   const sidebarW = sidebarWidthPxFor(settings.sidebarWidth)
 
@@ -61,8 +68,7 @@ export const Shell = ({ children }: ShellProps) => {
     try {
       const saved = typeof window !== 'undefined' ? window.localStorage.getItem('hanzo.team.sidebar.collapsed') : null
       if (saved === 'true') return true
-      if (saved === 'false') return false
-      return typeof window !== 'undefined' && (window.location.pathname === '/' || window.location.pathname === '/home')
+      return false
     } catch {
       return false
     }
@@ -71,6 +77,42 @@ export const Shell = ({ children }: ShellProps) => {
   const [drawer, setDrawer] = useState(false)
 
   useEffect(() => setDrawer(false), [pathname, search])
+
+  // Keep active browser tab synced with live route & item title
+  useEffect(() => {
+    let title: string | undefined
+    let icon: TabIconKind | undefined
+    if (pathname === '/' || pathname === '/home') {
+      const activeChat = activeHomeChatId ? homeChats.find((c) => c.id === activeHomeChatId) : null
+      if (activeChat) {
+        title = activeChat.title
+        icon = 'ai'
+      }
+    } else if (pathname.startsWith('/chat/')) {
+      const id = pathname.slice('/chat/'.length).split('/')[0]
+      const ch = channels.find((c) => c.id === id)
+      if (ch) {
+        title = ch.kind === 'dm' ? ch.name : `# ${ch.name}`
+        icon = 'chat'
+      }
+    } else if (pathname.startsWith('/spaces/')) {
+      const id = pathname.slice('/spaces/'.length).split('/')[0]
+      const doc = spaces.find((s) => s.id === id)
+      if (doc) {
+        title = doc.title
+        icon = 'docs'
+      }
+    } else if (pathname.startsWith('/studio/')) {
+      const parts = pathname.split('/')
+      const id = parts[3]
+      const file = studioFiles.find((f) => f.id === id)
+      if (file) {
+        title = file.title
+        icon = 'studio'
+      }
+    }
+    syncTabWithLocation(pathname, title, icon)
+  }, [pathname, channels, spaces, studioFiles, homeChats, activeHomeChatId])
 
   // Support `?settings=appearance` deep links on load
   useEffect(() => {
@@ -132,6 +174,28 @@ export const Shell = ({ children }: ShellProps) => {
         toggleSplitAgentPane()
         return
       }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        const created = openNewTab('/home', 'Home', 'home')
+        reach(created.path)
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w' && tabs.length > 1) {
+        e.preventDefault()
+        const next = closeTab(activeTabId)
+        if (next) reach(next.path)
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === '[') {
+        e.preventDefault()
+        window.history.back()
+        return
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === ']') {
+        e.preventDefault()
+        window.history.forward()
+        return
+      }
       const action = matchTeamShortcut({
         key: e.key,
         metaKey: e.metaKey,
@@ -171,7 +235,7 @@ export const Shell = ({ children }: ShellProps) => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('hanzo:team-toggle-sidebar', onCustomToggle)
     }
-  }, [reach, toggleSidebar])
+  }, [reach, toggleSidebar, tabs.length, activeTabId])
 
   const activeOrg = current ?? all[0]
   const resolvedName =
@@ -210,7 +274,7 @@ export const Shell = ({ children }: ShellProps) => {
         onLayout={onLayout}
         pr={SEAM}
         pb={SEAM}
-        pt={SEAM}
+        pt={2}
         gap={SEAM}
       >
         {/* Col 1: 48px Icon-Only Surface Rail */}

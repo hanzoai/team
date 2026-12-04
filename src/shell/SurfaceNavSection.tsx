@@ -10,10 +10,12 @@ import {
   ClipboardList,
   Code2,
   Component,
+  CornerUpLeft,
   Database,
   FileText,
   Folder,
   FolderKanban,
+  Hash,
   Image,
   Inbox as InboxIcon,
   Layers,
@@ -28,9 +30,43 @@ import {
 } from '@hanzogui/lucide-icons-2'
 
 import { paint } from '~/theme/theme.ts'
-import type { AttentionItem, SpaceDeliverable } from '~/workspace/seed.ts'
+import type { AttentionItem, SpaceDeliverable, WorkspaceChannel } from '~/workspace/seed.ts'
+import { selectHomeConversation, useHomeChats } from '~/workspaces/homeChatStore.ts'
 import { useStudioFiles, type StudioFileKind } from '~/workspaces/studioStore.ts'
 import { SectionHead, WorkspaceNavItem } from './SidebarParts.tsx'
+
+function parseTimestamp(raw?: string | number): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return 0
+}
+
+function relativeAge(ts: number): string | undefined {
+  if (!ts) return undefined
+  const diffMs = Math.max(0, Date.now() - ts)
+  const mins = Math.floor(diffMs / 60_000)
+  if (mins < 60) return `${Math.max(1, mins)}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h`
+  const days = Math.floor(hrs / 24)
+  return `${days}d`
+}
+
+function timeBucket(ts: number): 'Last hour' | 'Today' | 'Yesterday' | 'Earlier' {
+  if (!ts) return 'Today'
+  const diffMs = Math.max(0, Date.now() - ts)
+  if (diffMs <= 60 * 60_000) return 'Last hour'
+  const now = new Date()
+  const d = new Date(ts)
+  if (d.toDateString() === now.toDateString()) return 'Today'
+  const yest = new Date(now)
+  yest.setDate(now.getDate() - 1)
+  if (d.toDateString() === yest.toDateString()) return 'Yesterday'
+  return 'Earlier'
+}
 
 function studioIcon(kind: StudioFileKind) {
   switch (kind) {
@@ -54,85 +90,163 @@ function studioIcon(kind: StudioFileKind) {
 export function SurfaceNavSection({
   surfaceId,
   pathname,
+  channels = [],
   attention,
   spaces,
   inboxUnread,
   threadsCount,
   voiceConnected,
+  homeFilter = 'all',
   navigate,
 }: {
   surfaceId: string
   pathname: string
+  channels?: readonly WorkspaceChannel[]
   attention: readonly AttentionItem[]
   spaces: readonly SpaceDeliverable[]
   inboxUnread: number
   threadsCount: number
   voiceConnected: boolean
+  homeFilter?: 'all' | 'unread' | 'ai'
   navigate: (path: string) => void
 }) {
   const { files: studioFiles } = useStudioFiles()
+  const { conversations: homeChats, activeId: activeHomeChatId } = useHomeChats()
 
   if (surfaceId === 'home') {
-    const hasRecent = studioFiles.length > 0 || spaces.length > 0 || attention.length > 0
+    type FeedItem = {
+      key: string
+      label: string
+      kind: 'ai' | 'channel' | 'doc' | 'studio' | 'attention'
+      ts: number
+      unread: boolean
+      active: boolean
+      age?: string
+      icon: ReturnType<typeof studioIcon> | typeof Hash
+      onOpen: () => void
+    }
+
+    const feed: FeedItem[] = []
+    for (const c of homeChats) {
+      feed.push({
+        key: `ai-${c.id}`,
+        label: c.title,
+        kind: 'ai',
+        ts: c.updatedAt,
+        unread: false,
+        active: activeHomeChatId === c.id,
+        age: relativeAge(c.updatedAt),
+        icon: Sparkles,
+        onOpen: () => {
+          selectHomeConversation(c.id)
+          if (pathname !== '/home') navigate('/home')
+        },
+      })
+    }
+    for (const ch of channels.slice(0, 6)) {
+      feed.push({
+        key: `ch-${ch.id}`,
+        label: ch.name,
+        kind: 'channel',
+        ts: Date.now() - 25 * 60_000,
+        unread: (ch.unread ?? 0) > 0,
+        active: pathname === `/chat/${ch.id}`,
+        icon: Hash,
+        onOpen: () => navigate(`/chat/${ch.id}`),
+      })
+    }
+    for (const doc of spaces.slice(0, 6)) {
+      const ts = parseTimestamp(doc.updatedAt) || Date.now() - 40 * 60_000
+      feed.push({
+        key: `doc-${doc.id}`,
+        label: doc.title,
+        kind: 'doc',
+        ts,
+        unread: false,
+        active: pathname === `/spaces/${doc.id}`,
+        icon: FileText,
+        onOpen: () => navigate(`/spaces/${doc.id}`),
+      })
+    }
+    for (const f of studioFiles.slice(0, 6)) {
+      const ts = parseTimestamp(f.updatedAt) || Date.now() - 10 * 60_000
+      feed.push({
+        key: `st-${f.id}`,
+        label: f.title,
+        kind: 'studio',
+        ts,
+        unread: false,
+        active: pathname === `/studio/${f.kind}/${f.id}`,
+        age: relativeAge(ts),
+        icon: studioIcon(f.kind),
+        onOpen: () => navigate(`/studio/${f.kind}/${f.id}`),
+      })
+    }
+    for (const item of attention.slice(0, 8)) {
+      const ts = item.createdOn || Date.now() - 90 * 60_000
+      feed.push({
+        key: `att-${item.id}`,
+        label: item.title,
+        kind: 'attention',
+        ts,
+        unread: !item.read,
+        active: false,
+        age: relativeAge(ts),
+        icon: CornerUpLeft,
+        onOpen: () => navigate(item.targetPath),
+      })
+    }
+
+    const filtered = feed
+      .filter((item) => {
+        if (homeFilter === 'unread') return item.unread
+        if (homeFilter === 'ai') return item.kind === 'ai'
+        return true
+      })
+      .sort((a, b) => b.ts - a.ts)
+
+    const bucketOrder: Array<'Last hour' | 'Today' | 'Yesterday' | 'Earlier'> = [
+      'Last hour',
+      'Today',
+      'Yesterday',
+      'Earlier',
+    ]
+    const grouped = bucketOrder
+      .map((bucket) => ({
+        bucket,
+        items: filtered.filter((i) => timeBucket(i.ts) === bucket),
+      }))
+      .filter((g) => g.items.length > 0)
+
     return (
-      <YStack gap={10} data-testid="sidebar-workspaces">
-        {studioFiles.length > 0 ? (
-          <YStack gap={2}>
-            <SectionHead label="RECENT FILES" />
-            {studioFiles.slice(0, 5).map((f) => {
-              const Icon = studioIcon(f.kind)
+      <YStack gap={12} data-testid="sidebar-workspaces">
+        {grouped.map(({ bucket, items }) => (
+          <YStack key={bucket} gap={2}>
+            <SectionHead label={bucket} />
+            {items.map((item) => {
+              const Icon = item.icon
               return (
                 <WorkspaceNavItem
-                  key={f.id}
-                  label={f.title}
-                  badge={f.ext || undefined}
-                  icon={<Icon size={13} color={paint.mute} />}
-                  active={pathname === `/studio/${f.kind}/${f.id}`}
-                  onPress={() => navigate(`/studio/${f.kind}/${f.id}`)}
+                  key={item.key}
+                  label={item.label}
+                  badge={item.active ? item.age : undefined}
+                  liveDot={item.unread}
+                  icon={<Icon size={13} color={item.active ? paint.ink : paint.mute} />}
+                  active={item.active}
+                  onPress={item.onOpen}
                 />
               )
             })}
           </YStack>
-        ) : null}
+        ))}
 
-        {spaces.length > 0 ? (
-          <YStack gap={2}>
-            <SectionHead label="DOCUMENTS" />
-            {spaces.slice(0, 4).map((doc) => (
-              <WorkspaceNavItem
-                key={doc.id}
-                label={doc.title}
-                icon={<FileText size={13} color={paint.mute} />}
-                active={pathname === `/spaces/${doc.id}`}
-                onPress={() => navigate(`/spaces/${doc.id}`)}
-              />
-            ))}
-          </YStack>
-        ) : null}
-
-        {attention.length > 0 ? (
-          <YStack gap={2}>
-            <SectionHead label="ACTIVITY" />
-            {attention.slice(0, 3).map((item) => (
-              <WorkspaceNavItem
-                key={item.id}
-                label={item.title}
-                liveDot={!item.read}
-                icon={<Sparkles size={13} color={paint.mute} />}
-                active={false}
-                onPress={() => navigate(item.targetPath)}
-              />
-            ))}
-          </YStack>
-        ) : null}
-
-        {!hasRecent ? (
+        {grouped.length === 0 ? (
           <YStack px={10} py={24} gap={6}>
             <SizableText fontSize={12.5} fontWeight="600" style={{ color: paint.ink }}>
-              No activity yet
+              {homeFilter === 'all' ? 'No activity yet' : `No ${homeFilter} items`}
             </SizableText>
             <SizableText fontSize={11.5} lineHeight={17} style={{ color: paint.dim }}>
-              Your recent documents, designs, sheets, emails, and chats will appear here.
+              Your recent AI summaries, channels, documents, files, and mentions appear here.
             </SizableText>
           </YStack>
         ) : null}

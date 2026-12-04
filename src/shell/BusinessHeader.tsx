@@ -1,11 +1,10 @@
 'use client'
 
 /**
- * Top 38px `#000000` Frameless Desktop Bar + Centered `#141417` Omnibox (`Ctrl+K`)
+ * Top 38px Browser-Style Tab Bar (`#0e0e0e`) + Ctrl+K Command Palette
  *
- * Left:   [F-menu], [PanelLeft], [<], [>]
- * Center: Sleek `#141417` `Search or ask anything` omnibox (channels, threads, issues, spaces, memory, or @vi)
- * Right:  `— □ ×` native Tauri window controls
+ * Left:   `<` `>` History + Open Workspace Tabs (`[Home ×]` `+`)
+ * Right:  `PanelRight` right-pane toggle + native desktop window controls
  */
 import { DESKTOP_INSET, isDesktopApp, isMacDesktop } from '~/data/desktop.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -13,32 +12,69 @@ import { Input, Popover, Separator, Text, XStack, YStack } from '@hanzo/gui'
 import {
   ArrowRight,
   Bot,
+  Briefcase,
+  Building2,
+  Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
+  Component,
+  Database,
   FileText,
   Hash,
-  PanelLeft,
+  Home as HomeIcon,
+  Inbox as InboxIcon,
+  Layers,
+  Mail,
+  MessageSquare,
+  PanelRight,
+  Phone,
+  Plus,
   Search,
   Settings,
   Smartphone,
   Sparkles,
   SquareCheck,
+  Users,
   X,
 } from '@hanzogui/lucide-icons-2'
 import { OrgMark, ThemeToggle } from '@hanzo/ui/product'
-import { openSettingsModal } from '~/settings/SettingsModal.tsx'
 import { paint, ring } from '~/theme/theme.ts'
 import {
   openDmWithMember,
   sendWorkspaceMessage,
   setPhoneModalOpen,
+  toggleSplitAgentPane,
   useWorkspace,
 } from '~/workspace/store.ts'
 import { DesktopAppMenu, DesktopWindowControls, dragDesktopWindow, toggleDesktopMaximize } from './DesktopWindowChrome.tsx'
 import { STEP } from './measure.ts'
 import { press } from './press.ts'
+import { activateTab, closeTab, openNewTab, useWorkspaceTabs, type TabIconKind } from './tabsStore.ts'
 import { matchTeamShortcut } from './unified.ts'
+
+function tabIconFor(kind: TabIconKind, active: boolean) {
+  const color = active ? paint.ink : paint.mute
+  switch (kind) {
+    case 'home': return <HomeIcon size={13} color={color} />
+    case 'inbox': return <InboxIcon size={13} color={color} />
+    case 'mail': return <Mail size={13} color={color} />
+    case 'chat': return <MessageSquare size={13} color={color} />
+    case 'tasks': return <SquareCheck size={13} color={color} />
+    case 'docs': return <FileText size={13} color={color} />
+    case 'database': return <Database size={13} color={color} />
+    case 'calendar': return <Calendar size={13} color={color} />
+    case 'agents': return <Sparkles size={13} color={color} />
+    case 'calls': return <Phone size={13} color={color} />
+    case 'office': return <Building2 size={13} color={color} />
+    case 'crm': return <Briefcase size={13} color={color} />
+    case 'canvas': return <Layers size={13} color={color} />
+    case 'studio': return <Component size={13} color={color} />
+    case 'people': return <Users size={13} color={color} />
+    case 'ai': return <Sparkles size={13} color={color} />
+    default: return <HomeIcon size={13} color={color} />
+  }
+}
 
 export type BusinessHeaderAccount = {
   sub: string
@@ -84,8 +120,6 @@ const OMNIBOX_WORKSPACES = [
 ]
 
 export function BusinessHeader({
-  navOpen = false,
-  onToggleNav,
   leftSlot,
   rightSlot,
   onNavigate,
@@ -94,9 +128,10 @@ export function BusinessHeader({
   const [query, setQuery] = useState('')
   const [viAnswer, setViAnswer] = useState<string | null>(null)
   const { channels, roster, spaces, memory, phoneModalOpen } = useWorkspace()
+  const { tabs, activeId } = useWorkspaceTabs()
   const isDesktop = isDesktopApp()
   const isMac = isMacDesktop()
-  const inset = isDesktop && isMac ? DESKTOP_INSET : 0
+  const inset = isDesktop && isMac ? DESKTOP_INSET : 8
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -207,150 +242,189 @@ export function BusinessHeader({
 
   return (
     <>
-      {isDesktop ? (
-        <XStack
-          render="header"
-          height={36}
-          px={8}
-          items="center"
-          justify="space-between"
-          shrink={0}
-          borderBottomWidth={1}
-          data-slot="title-bar"
-          data-tauri-drag-region=""
-          onMouseDown={dragDesktopWindow}
-          onDoubleClick={toggleDesktopMaximize}
-          style={{
-            backgroundColor: paint.ground,
-            borderBottomColor: paint.barRule,
-            backdropFilter: 'none',
-            WebkitBackdropFilter: 'none',
-          }}
-          data-testid="hanzo-business-header"
-        >
-      {/* LEFT: [F-menu], [PanelLeft], [<], [>] */}
       <XStack
+        render="header"
+        height={38}
+        px={8}
         items="center"
-        gap={3}
-        pl={inset}
-        minW={148}
+        justify="space-between"
         shrink={0}
+        data-slot="title-bar"
         data-tauri-drag-region={isDesktop ? '' : undefined}
+        onMouseDown={isDesktop ? dragDesktopWindow : undefined}
+        onDoubleClick={isDesktop ? toggleDesktopMaximize : undefined}
+        style={{
+          backgroundColor: paint.ground,
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
+        }}
+        data-testid="hanzo-business-header"
       >
-        <DesktopAppMenu onNavigate={jumpTo} />
-        {leftSlot}
-        {onToggleNav ? (
+        {/* LEFT: History (< >) + Browser-style Tab Strip + New Tab (+) — zero duplicate sidebar icon */}
+        <XStack
+          flex={1}
+          minW={0}
+          items="center"
+          gap={4}
+          pl={inset}
+          data-tauri-drag-region={isDesktop ? '' : undefined}
+        >
+          {isDesktop && !isMac ? <DesktopAppMenu onNavigate={jumpTo} /> : null}
+          {leftSlot}
           <XStack
-            {...press(onToggleNav, navOpen ? 'Collapse sidebar (Ctrl+B)' : 'Expand sidebar (Ctrl+B)')}
+            {...press(() => {
+              if (typeof window !== 'undefined') window.history.back()
+            }, 'Go back')}
+            width={24}
+            height={24}
+            rounded={6}
+            items="center"
+            justify="center"
+            shrink={0}
+            hoverStyle={{ background: paint.hover }}
+            data-tauri-drag-region="false"
+            data-testid="tabbar-back"
+          >
+            <ChevronLeft size={14} color={paint.dim} />
+          </XStack>
+          <XStack
+            {...press(() => {
+              if (typeof window !== 'undefined') window.history.forward()
+            }, 'Go forward')}
+            width={24}
+            height={24}
+            rounded={6}
+            items="center"
+            justify="center"
+            shrink={0}
+            hoverStyle={{ background: paint.hover }}
+            data-tauri-drag-region="false"
+            data-testid="tabbar-forward"
+          >
+            <ChevronRight size={14} color={paint.dim} />
+          </XStack>
+
+          {/* Browser-style Tabs */}
+          <XStack
+            items="center"
+            gap={4}
+            ml={4}
+            flex={1}
+            minW={0}
+            style={{ overflowX: 'auto', scrollbarWidth: 'none' }}
+            data-testid="workspace-tab-strip"
+          >
+            {tabs.map((tab) => {
+              const active = tab.id === activeId
+              return (
+                <XStack
+                  key={tab.id}
+                  {...press(() => {
+                    const target = activateTab(tab.id)
+                    if (target) jumpTo(target.path)
+                  }, `Switch to ${tab.title} tab`)}
+                  height={28}
+                  minW={120}
+                  maxW={210}
+                  px={10}
+                  rounded={8}
+                  borderWidth={1}
+                  items="center"
+                  justify="space-between"
+                  gap={7}
+                  shrink={0}
+                  style={{
+                    backgroundColor: active ? paint.elevated : 'transparent',
+                    borderColor: active ? paint.border : 'transparent',
+                  }}
+                  hoverStyle={active ? undefined : { background: paint.hover }}
+                  data-tauri-drag-region="false"
+                  data-testid={`workspace-tab-${tab.id}`}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <XStack items="center" gap={6} flex={1} minW={0}>
+                    {tabIconFor(tab.icon, active)}
+                    <Text
+                      fontSize={12}
+                      fontWeight={active ? '500' : '400'}
+                      color={active ? paint.ink : paint.mute}
+                      numberOfLines={1}
+                      flex={1}
+                    >
+                      {tab.title}
+                    </Text>
+                  </XStack>
+                  {tabs.length > 1 ? (
+                    <XStack
+                      {...press(() => {
+                        const next = closeTab(tab.id)
+                        if (next && active) jumpTo(next.path)
+                      }, `Close ${tab.title} tab`)}
+                      onClick={(e: { stopPropagation?: () => void }) => e.stopPropagation?.()}
+                      width={16}
+                      height={16}
+                      rounded={4}
+                      items="center"
+                      justify="center"
+                      hoverStyle={{ background: paint.hover }}
+                      data-testid={`workspace-tab-close-${tab.id}`}
+                    >
+                      <X size={11} color={paint.dim} />
+                    </XStack>
+                  ) : null}
+                </XStack>
+              )
+            })}
+
+            {/* + New Tab */}
+            <XStack
+              {...press(() => {
+                const created = openNewTab('/home', 'Home', 'home')
+                jumpTo(created.path)
+              }, 'Open new tab (⌘T)')}
+              width={26}
+              height={26}
+              rounded={7}
+              items="center"
+              justify="center"
+              shrink={0}
+              hoverStyle={{ background: paint.hover }}
+              data-tauri-drag-region="false"
+              data-testid="workspace-tab-new"
+            >
+              <Plus size={14} color={paint.mute} />
+            </XStack>
+          </XStack>
+        </XStack>
+
+        {/* RIGHT: Right Pane Toggle + Native Window Controls */}
+        <XStack
+          items="center"
+          justify="flex-end"
+          gap={4}
+          shrink={0}
+          pl={8}
+          data-tauri-drag-region={isDesktop ? '' : undefined}
+        >
+          {rightSlot}
+          <XStack
+            {...press(() => toggleSplitAgentPane(), 'Toggle right panel (⌘\\)')}
             width={26}
             height={26}
             rounded={6}
             items="center"
             justify="center"
             hoverStyle={{ background: paint.hover }}
-            data-testid="toggle-team-sidebar"
+            focusVisibleStyle={ring}
+            data-slot="right-surface-toggle"
+            data-testid="header-right-pane-toggle"
             data-tauri-drag-region="false"
           >
-            <PanelLeft size={14} color={paint.mute} />
+            <PanelRight size={15} strokeWidth={1.85} color={paint.mute} />
           </XStack>
-        ) : null}
-        <XStack
-          {...press(() => {
-            if (typeof window !== 'undefined') window.history.back()
-          }, 'Go back')}
-          width={24}
-          height={24}
-          rounded={6}
-          items="center"
-          justify="center"
-          hoverStyle={{ background: paint.hover }}
-          data-tauri-drag-region="false"
-        >
-          <ChevronLeft size={14} color={paint.dim} />
-        </XStack>
-        <XStack
-          {...press(() => {
-            if (typeof window !== 'undefined') window.history.forward()
-          }, 'Go forward')}
-          width={24}
-          height={24}
-          rounded={6}
-          items="center"
-          justify="center"
-          hoverStyle={{ background: paint.hover }}
-          data-tauri-drag-region="false"
-        >
-          <ChevronRight size={14} color={paint.dim} />
+          <DesktopWindowControls />
         </XStack>
       </XStack>
-
-      {/* CENTER: Sleek omnibox (`Search or ask anything` · Ctrl+K) */}
-      <XStack
-        flex={1}
-        items="center"
-        justify="center"
-        px={12}
-        minW={0}
-        data-tauri-drag-region={isDesktop ? '' : undefined}
-      >
-        <XStack
-          {...press(() => setSearchOpen(true), 'Search or ask anything (Ctrl+K)')}
-          width="100%"
-          maxW={420}
-          height={26}
-          px={10}
-          rounded={7}
-          borderWidth={1}
-          items="center"
-          justify="center"
-          gap={7}
-          style={{
-            backgroundColor: paint.omnibox,
-            borderColor: paint.omniboxEdge,
-          }}
-          hoverStyle={{ borderColor: paint.border }}
-          focusVisibleStyle={ring}
-          data-testid="top-omnibox-trigger"
-          data-tauri-drag-region="false"
-        >
-          <Search size={12} color={paint.dim} />
-          <Text fontSize={12} color={paint.mute} numberOfLines={1}>
-            Search or ask anything
-          </Text>
-          <Text fontSize={10.5} color={paint.dim} style={{ marginLeft: 4 }}>
-            Ctrl+K
-          </Text>
-        </XStack>
-      </XStack>
-
-      {/* RIGHT: Settings gear + Window controls */}
-      <XStack
-        items="center"
-        justify="flex-end"
-        gap={4}
-        minW={148}
-        shrink={0}
-        data-tauri-drag-region={isDesktop ? '' : undefined}
-      >
-        {rightSlot}
-        <XStack
-          {...press(() => openSettingsModal('general'), 'Settings (Ctrl+,)')}
-          width={26}
-          height={26}
-          rounded={6}
-          items="center"
-          justify="center"
-          hoverStyle={{ background: paint.hover }}
-          focusVisibleStyle={ring}
-          data-testid="header-settings-trigger"
-          data-tauri-drag-region="false"
-        >
-          <Settings size={14} color={paint.mute} />
-        </XStack>
-        <DesktopWindowControls />
-      </XStack>
-        </XStack>
-      ) : null}
 
       {/* OMNIBOX MODAL */}
       {searchOpen ? (

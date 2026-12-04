@@ -66,10 +66,12 @@ test('Hanzo Team unified obsidian floating-pane geometry & Zen Dark near-black t
   assert.ok(!SHELL_TSX.includes('hanzo.id'))
 })
 
-test('Hanzo Team decomplects to ONE centered Search or ask anything (Ctrl+K) omnibox in 38px top bar', () => {
-  assert.ok(HEADER_TSX.includes('Search or ask anything'))
-  assert.ok(HEADER_TSX.includes('data-testid="top-omnibox-trigger"'))
+test('Hanzo Team uses a 38px browser-style tab bar with ONE left sidebar toggle and Ctrl+K command palette', () => {
+  assert.ok(HEADER_TSX.includes('data-testid="workspace-tab-strip"'))
+  assert.ok(HEADER_TSX.includes('data-testid="workspace-tab-new"'))
   assert.ok(HEADER_TSX.includes('hanzo:team-open-command-palette'))
+  assert.ok(!HEADER_TSX.includes('PanelLeft'), 'top tab bar must not duplicate left sidebar toggle')
+  assert.ok(!RAIL_TSX.includes('PanelRight'), 'left rail must not render a second sidebar toggle')
   assert.ok(!SIDEBAR_TSX.includes('data-testid="sidebar-find-input"'))
 })
 

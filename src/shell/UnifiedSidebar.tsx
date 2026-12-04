@@ -13,6 +13,7 @@ import {
   Hash,
   Headphones,
   HeadphoneOff,
+  ListFilter,
   Lock,
   Mic,
   MicOff,
@@ -107,6 +108,7 @@ export function UnifiedSidebar({
   const [newChName, setNewChName] = useState('')
   const [channelErr, setChannelErr] = useState<string | null>(null)
   const [creatingBusy, setCreatingBusy] = useState(false)
+  const [homeFilter, setHomeFilter] = useState<'all' | 'unread' | 'ai'>('all')
 
   const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0] ?? null
   const agentsCount = roster.filter((m) => m.bot).length
@@ -290,6 +292,25 @@ export function UnifiedSidebar({
         </Popover>
 
         <XStack items="center" gap={2}>
+          {surfaceId === 'home' ? (
+            <XStack
+              {...press(
+                () => setHomeFilter((f) => (f === 'all' ? 'unread' : f === 'unread' ? 'ai' : 'all')),
+                `Filter activity (${homeFilter})`,
+              )}
+              width={26}
+              height={26}
+              rounded={6}
+              items="center"
+              justify="center"
+              style={homeFilter !== 'all' ? { backgroundColor: paint.rowActive } : undefined}
+              hoverStyle={{ background: paint.rowHover }}
+              focusVisibleStyle={ring}
+              data-testid="sidebar-home-filter-btn"
+            >
+              <ListFilter size={14} color={homeFilter !== 'all' ? paint.ink : paint.mute} />
+            </XStack>
+          ) : null}
           <XStack
             {...press(() => window.dispatchEvent(new CustomEvent('hanzo:team-open-command-palette')), 'Search (⌘K)')}
             width={26}
@@ -351,11 +372,13 @@ export function UnifiedSidebar({
           <SurfaceNavSection
             surfaceId={surfaceId}
             pathname={pathname}
+            channels={publicChannels}
             attention={attention}
             spaces={spaces}
             inboxUnread={inboxUnread}
             threadsCount={threadsCount}
             voiceConnected={voiceStatus === 'connected'}
+            homeFilter={homeFilter}
             navigate={navigate}
           />
 
