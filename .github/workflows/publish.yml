@@ -80,8 +80,11 @@ jobs:
         run: |
           set -uo pipefail
           body="{\"clientId\":\"${KMS_CLIENT_ID}\",\"clientSecret\":\"${KMS_CLIENT_SECRET}\"}"
-          out=$(curl -sS -w '\n%{http_code}' "${KMS_ENDPOINT}/v1/kms/auth/login" -H 'Content-Type: application/json' --data-binary "$body")
-          code=${out##*$'\n'}; resp=${out%$'\n'*}
+          for attempt in 1 2 3 4 5; do
+            out=$(curl -sS -w '\n%{http_code}' "${KMS_ENDPOINT}/v1/kms/auth/login" -H 'Content-Type: application/json' --data-binary "$body")
+            code=${out##*$'\n'}; resp=${out%$'\n'*}
+            case "$code" in 200) break ;; 5*) sleep 10 ;; *) break ;; esac
+          done
           [ "$code" = "200" ] || { echo "::error::KMS login answered HTTP $code"; exit 1; }
           token=$(printf '%s' "$resp" | jq -r '.accessToken // empty')
           [ -n "$token" ] || { echo "::error::KMS login carried no accessToken"; exit 1; }
