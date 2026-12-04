@@ -118,7 +118,7 @@ export const TOP_FEATURES: readonly NavFeature[] = [
 ]
 
 export const MAIN_BENEFITS: readonly NavFeature[] = [
-  { id: 'save-money', label: 'Save money', icon: DollarSign, showcaseId: 'home', summary: 'Replace Slack, Linear, Notion, Loom, Calendly, Airtable, and CRM seats with one $20/seat/mo suite.' },
+  { id: 'save-money', label: 'Save money', icon: DollarSign, showcaseId: 'home', summary: 'Included with paid Hanzo plans from $15/mo (unified Team bundles from $20/seat/mo) with unlimited agents on shared compute across App, Bot, Team & IDE.' },
   { id: 'graph-db', label: 'Graph DB', icon: AtSign, showcaseId: 'docs', summary: 'Every @mention links people, channels, docs, tasks, and deals in one unified workspace graph.' },
   { id: 'autotagging', label: 'Autotagging', icon: Tag, showcaseId: 'mail', summary: 'Automatic lane classification and smart tags keep mail, docs, and tasks organized without manual rules.' },
   { id: 'permissions', label: 'Permissions', icon: Lock, showcaseId: 'crm', summary: 'Organization-scoped RBAC backed by Hanzo IAM (hanzo.ai) SSO and KMS secret isolation.' },

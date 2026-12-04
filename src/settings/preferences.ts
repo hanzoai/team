@@ -381,7 +381,7 @@ export function billingUrl(org?: string | null): string {
   return `${HANZO_PAY_URL}?org=${encodeURIComponent(clean)}`
 }
 
-export type TeamPlanSlug = 'team' | 'team-premium' | 'pro-3x' | 'founders-edition'
+export type TeamPlanSlug = 'pro' | 'team' | 'team-premium' | 'pro-3x' | 'founders-edition'
 
 function cleanBillingOrg(org?: string | null): string | null {
   const clean = org?.trim()

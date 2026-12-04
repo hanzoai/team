@@ -47,7 +47,7 @@ type AgentsTab = 'routines' | 'agents' | 'skills' | 'connectors'
 
 export function AgentsWorkspace() {
   const navigate = useNavigate()
-  const { roster } = useWorkspace()
+  const { roster, orgs, activeOrgId } = useWorkspace()
   const [tab, setTab] = useState<AgentsTab>('routines')
   const [routines, setRoutines] = useState<AgentRoutine[]>([])
   const [skills, setSkills] = useState<AgentSkill[]>([])
@@ -59,8 +59,12 @@ export function AgentsWorkspace() {
   const [schedule, setSchedule] = useState('Every Monday at 9:00 AM')
   const [prompt, setPrompt] = useState('')
   const [runningId, setRunningId] = useState<string | null>(null)
+  const [enrollingRoster, setEnrollingRoster] = useState(false)
+  const [rosterNotice, setRosterNotice] = useState<string | null>(null)
+  const [autoEnrolledOrgs, setAutoEnrolledOrgs] = useState<Record<string, boolean>>({})
 
   const bots = roster.filter((r) => r.bot)
+  const activeOrgSlug = (orgs.find((o) => o.id === activeOrgId)?.name || activeOrgId || '').toLowerCase()
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -126,6 +130,43 @@ export function AgentsWorkspace() {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  const deployStandardRoster = useCallback(async (orgSlug: string) => {
+    if (enrollingRoster) return
+    setEnrollingRoster(true)
+    setRosterNotice(null)
+    try {
+      const res = await call<{ created?: number; updated?: number }>(v1('agent/roster'), {
+        method: 'POST',
+        body: JSON.stringify({
+          venture: orgSlug || 'hanzo',
+          seedDefaultSeven: true,
+        }),
+      })
+      await call(v1('bot/members/sync'), { method: 'POST' }).catch(() => null)
+      const count = (res?.created ?? 0) + (res?.updated ?? 0)
+      setRosterNotice(
+        count > 0
+          ? `Synced ${count} standard org agents on Hanzo Cloud.`
+          : 'Standard org roster synced on Hanzo Cloud.',
+      )
+      await loadData()
+    } catch (err) {
+      setRosterNotice(err instanceof Error ? err.message : 'Unable to sync standard org roster right now.')
+    } finally {
+      setEnrollingRoster(false)
+    }
+  }, [enrollingRoster, loadData])
+
+  // Auto-ensure standard org agents exist for `hanzo` and `intern` orgs when empty;
+  // new customer orgs start clean and build agents as they go.
+  useEffect(() => {
+    if (loading || enrollingRoster || bots.length > 0) return
+    if (activeOrgSlug !== 'hanzo' && activeOrgSlug !== 'intern') return
+    if (autoEnrolledOrgs[activeOrgSlug]) return
+    setAutoEnrolledOrgs((prev) => ({ ...prev, [activeOrgSlug]: true }))
+    void deployStandardRoster(activeOrgSlug)
+  }, [activeOrgSlug, autoEnrolledOrgs, bots.length, deployStandardRoster, enrollingRoster, loading])
 
   const createRoutine = async () => {
     if (!name.trim() || !prompt.trim()) return
@@ -406,6 +447,43 @@ export function AgentsWorkspace() {
             )
           ) : tab === 'agents' ? (
             <YStack gap={10}>
+              <XStack
+                p={12}
+                rounded={12}
+                borderWidth={1}
+                items="center"
+                justify="space-between"
+                gap={12}
+                style={{ backgroundColor: paint.card, borderColor: paint.border }}
+              >
+                <YStack gap={2} flex={1} minW={0}>
+                  <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink }}>
+                    {activeOrgSlug === 'hanzo' || activeOrgSlug === 'intern'
+                      ? `${activeOrgSlug} org standard agent fleet (${bots.length})`
+                      : `Organization agents (${bots.length}) — unlimited on shared compute`}
+                  </SizableText>
+                  <SizableText fontSize={11.5} style={{ color: paint.dim }}>
+                    {rosterNotice || 'Build custom agents as you go or deploy the 7-specialist standard roster via /v1/agent/roster.'}
+                  </SizableText>
+                </YStack>
+                <XStack
+                  {...press(() => void deployStandardRoster(activeOrgSlug || 'hanzo'), 'Deploy standard org roster')}
+                  height={28}
+                  px={12}
+                  rounded={round.pill}
+                  borderWidth={1}
+                  items="center"
+                  shrink={0}
+                  style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                  hoverStyle={{ background: paint.hover }}
+                  data-testid="agents-deploy-standard-roster"
+                >
+                  <SizableText fontSize={12} fontWeight="500" style={{ color: paint.ink }}>
+                    {enrollingRoster ? 'Syncing…' : 'Sync Standard Roster'}
+                  </SizableText>
+                </XStack>
+              </XStack>
+
               {bots.map((bot) => (
                 <XStack
                   key={bot.id}

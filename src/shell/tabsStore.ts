@@ -162,6 +162,33 @@ export function closeTab(id: string): WorkspaceTab | null {
   return nextActive
 }
 
+export function closeOtherTabs(keepId: string): WorkspaceTab | null {
+  const kept = state.tabs.find((t) => t.id === keepId)
+  if (!kept) return null
+  state = { tabs: [kept], activeId: kept.id }
+  emit()
+  return kept
+}
+
+export function duplicateTab(id: string): WorkspaceTab | null {
+  const src = state.tabs.find((t) => t.id === id)
+  if (!src) return null
+  return openNewTab(src.path, src.title, src.icon)
+}
+
+export function reorderTabs(fromId: string, toId: string) {
+  if (fromId === toId) return
+  const fromIdx = state.tabs.findIndex((t) => t.id === fromId)
+  const toIdx = state.tabs.findIndex((t) => t.id === toId)
+  if (fromIdx === -1 || toIdx === -1) return
+  const next = [...state.tabs]
+  const [moved] = next.splice(fromIdx, 1)
+  if (!moved) return
+  next.splice(toIdx, 0, moved)
+  state = { ...state, tabs: next }
+  emit()
+}
+
 export function useWorkspaceTabs() {
   return useSyncExternalStore(
     (cb) => {

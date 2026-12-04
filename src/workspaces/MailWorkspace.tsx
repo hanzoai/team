@@ -25,6 +25,7 @@ import { useNavigate } from 'react-router'
 
 import { v1 } from '~/data/api.ts'
 import { call } from '~/data/http.ts'
+import { ContextMenu, type ContextMenuItem, type ContextMenuPosition } from '~/shell/ContextMenu.tsx'
 import { press } from '~/shell/press.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
 import { sendWorkspaceMessage, toggleSplitAgentPane, useWorkspace } from '~/workspace/store.ts'
@@ -65,6 +66,9 @@ export function MailWorkspace() {
   const [composeBody, setComposeBody] = useState('')
   const [sending, setSending] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [multiSelected, setMultiSelected] = useState<Set<string>>(() => new Set())
+  const [mailAnchorIdx, setMailAnchorIdx] = useState<number | null>(null)
+  const [mailCtx, setMailCtx] = useState<{ msg: MailMessage; pos: ContextMenuPosition } | null>(null)
 
   const loadMail = useCallback(async () => {
     setLoading(true)
@@ -365,6 +369,53 @@ export function MailWorkspace() {
         {/* Thread List */}
         <ScrollArea flex={1} minW={320} maxW={520} borderRightWidth={1} style={{ borderRightColor: paint.rule }}>
           <YStack p={6} gap={2}>
+            {multiSelected.size > 0 ? (
+              <XStack
+                px={10}
+                py={7}
+                mb={4}
+                rounded={8}
+                borderWidth={1}
+                items="center"
+                justify="space-between"
+                style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                data-testid="mail-bulk-bar"
+              >
+                <SizableText fontSize={11.5} fontWeight="600" style={{ color: paint.ink }}>
+                  {`${multiSelected.size} selected`}
+                </SizableText>
+                <XStack gap={6}>
+                  <XStack
+                    {...press(() => {
+                      setMessages((prev) => prev.map((x) => (multiSelected.has(x.id) ? { ...x, unread: false } : x)))
+                      setMultiSelected(new Set())
+                    }, 'Mark selected read')}
+                    px={8}
+                    py={3}
+                    rounded={6}
+                    borderWidth={1}
+                    style={{ borderColor: paint.border }}
+                    hoverStyle={{ background: paint.hover }}
+                  >
+                    <SizableText fontSize={11} style={{ color: paint.ink }}>Mark read</SizableText>
+                  </XStack>
+                  <XStack
+                    {...press(() => {
+                      setMessages((prev) => prev.filter((x) => !multiSelected.has(x.id)))
+                      setMultiSelected(new Set())
+                    }, 'Archive selected')}
+                    px={8}
+                    py={3}
+                    rounded={6}
+                    borderWidth={1}
+                    style={{ borderColor: paint.border }}
+                    hoverStyle={{ background: paint.hover }}
+                  >
+                    <SizableText fontSize={11} style={{ color: paint.ink }}>Archive</SizableText>
+                  </XStack>
+                </XStack>
+              </XStack>
+            ) : null}
             {error ? (
               <YStack p={16} gap={6}>
                 <SizableText fontSize={13} style={{ color: paint.mute }}>{error}</SizableText>
@@ -379,22 +430,58 @@ export function MailWorkspace() {
                 </SizableText>
               </YStack>
             ) : (
-              visible.map((m) => {
+              visible.map((m, idx) => {
                 const isSelected = active?.id === m.id
+                const isMulti = multiSelected.has(m.id)
+                const mailRowEvents = {
+                  onClick: (rawEv: unknown) => {
+                    const e = rawEv as { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }
+                    if (e.shiftKey && mailAnchorIdx !== null) {
+                      const [lo, hi] = [Math.min(mailAnchorIdx, idx), Math.max(mailAnchorIdx, idx)]
+                      setMultiSelected((prev) => {
+                        const next = new Set(prev)
+                        for (let i = lo; i <= hi; i++) {
+                          if (visible[i]) next.add(visible[i]!.id)
+                        }
+                        return next
+                      })
+                      return
+                    }
+                    if (e.metaKey || e.ctrlKey) {
+                      setMultiSelected((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(m.id)) next.delete(m.id)
+                        else next.add(m.id)
+                        return next
+                      })
+                      setMailAnchorIdx(idx)
+                      return
+                    }
+                    setMailAnchorIdx(idx)
+                    setMultiSelected(new Set())
+                    setSelectedId(m.id)
+                    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, unread: false } : x)))
+                  },
+                  onContextMenu: (e: { preventDefault?: () => void; clientX?: number; clientY?: number }) => {
+                    e.preventDefault?.()
+                    setMailCtx({ msg: m, pos: { x: e.clientX ?? 200, y: e.clientY ?? 200 } })
+                  },
+                }
                 return (
                   <XStack
                     key={m.id}
-                    {...press(() => {
-                      setSelectedId(m.id)
-                      setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, unread: false } : x)))
-                    }, m.subject)}
+                    role="button"
+                    tabIndex={0}
+                    cursor="pointer"
+                    aria-label={m.subject}
+                    {...mailRowEvents}
                     px={10}
                     py={9}
                     gap={10}
                     rounded={8}
                     items="center"
-                    style={{ backgroundColor: isSelected ? paint.rowActive : 'transparent' }}
-                    hoverStyle={isSelected ? undefined : { background: paint.rowHover }}
+                    style={{ backgroundColor: isSelected || isMulti ? paint.rowActive : 'transparent' }}
+                    hoverStyle={isSelected || isMulti ? undefined : { background: paint.rowHover }}
                     focusVisibleStyle={ring}
                     data-testid={`mail-row-${m.id}`}
                   >
@@ -485,6 +572,49 @@ export function MailWorkspace() {
           )}
         </YStack>
       </XStack>
+
+      <ContextMenu
+        pos={mailCtx?.pos ?? null}
+        onClose={() => setMailCtx(null)}
+        items={
+          mailCtx
+            ? ([
+                {
+                  id: 'mail-reply',
+                  label: 'Reply',
+                  shortcut: 'r',
+                  onSelect: () => {
+                    setSelectedId(mailCtx.msg.id)
+                    setReplyOpen(true)
+                  },
+                },
+                {
+                  id: 'mail-task',
+                  label: 'Turn into task',
+                  shortcut: 't',
+                  onSelect: () => createTaskFromMail(mailCtx.msg),
+                },
+                {
+                  id: 'mail-share',
+                  label: 'Share to channel',
+                  onSelect: () => void shareToChannel(mailCtx.msg),
+                },
+                {
+                  id: 'mail-star',
+                  label: mailCtx.msg.starred ? 'Remove star' : 'Star message',
+                  onSelect: () => void toggleStar(mailCtx.msg),
+                },
+                {
+                  id: 'mail-archive',
+                  label: 'Archive',
+                  shortcut: 'e',
+                  dividerBefore: true,
+                  onSelect: () => void archiveActive(mailCtx.msg),
+                },
+              ] satisfies ContextMenuItem[])
+            : []
+        }
+      />
     </YStack>
   )
 }

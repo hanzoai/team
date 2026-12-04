@@ -486,14 +486,37 @@ export function SharingAccessPanel({ onCloseModal }: { onCloseModal: () => void 
         />
 
         <SettingsRow
-          title={livePlan?.plan ? `Plan: ${livePlan.plan}` : 'Hanzo Team Plans & Checkout'}
+          title={livePlan?.plan ? `Plan: ${livePlan.plan}` : 'Unified Hanzo Billing & Plans'}
           description={
             livePlan
-              ? `${livePlan.seats} active seat${livePlan.seats === 1 ? '' : 's'} · ${livePlan.guests} guest${livePlan.guests === 1 ? '' : 's'}. Pay by Card, Crypto (26 assets), PayPal, or Bank Wire on hanzo.ai/pay.`
-              : 'Team ($20/seat/mo annual) or Team Premium ($100/seat/mo) — Card, Crypto (26 assets), PayPal, or Bank Wire.'
+              ? `${livePlan.seats} active seat${livePlan.seats === 1 ? '' : 's'} · ${livePlan.guests} guest${livePlan.guests === 1 ? '' : 's'}. Unlimited agents across App, Bot, Team & IDE powered by shared compute credits on hanzo.ai/pay.`
+              : 'Individual Pro ($15/mo) or Unified Team Bundles ($20/seat/mo) — unlimited agents funded by shared compute & usage across App, Bot, Team, and IDE.'
           }
           control={
             <XStack items="center" gap={6} flexWrap="wrap">
+              <Button
+                size="sm"
+                variant="outline"
+                rounded={round.field}
+                onPress={() =>
+                  window.open(
+                    teamCheckoutUrl('pro', {
+                      org: guest ? null : current?.org,
+                      origin: window.location.origin,
+                      interval: 'month',
+                    }),
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              >
+                <XStack items="center" gap={5}>
+                  <SizableText size={rung.small} style={{ color: paint.ink }}>
+                    Pro · $15/mo
+                  </SizableText>
+                  <ExternalLink size={11} color={paint.mute} />
+                </XStack>
+              </Button>
               <Button
                 size="sm"
                 variant="outline"

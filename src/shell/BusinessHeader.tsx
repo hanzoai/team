@@ -47,10 +47,20 @@ import {
   toggleSplitAgentPane,
   useWorkspace,
 } from '~/workspace/store.ts'
+import { ContextMenu, type ContextMenuItem, type ContextMenuPosition } from './ContextMenu.tsx'
 import { DesktopAppMenu, DesktopWindowControls, dragDesktopWindow, toggleDesktopMaximize } from './DesktopWindowChrome.tsx'
 import { STEP } from './measure.ts'
 import { press } from './press.ts'
-import { activateTab, closeTab, openNewTab, useWorkspaceTabs, type TabIconKind } from './tabsStore.ts'
+import {
+  activateTab,
+  closeOtherTabs,
+  closeTab,
+  duplicateTab,
+  openNewTab,
+  reorderTabs,
+  useWorkspaceTabs,
+  type TabIconKind,
+} from './tabsStore.ts'
 import { matchTeamShortcut } from './unified.ts'
 
 function tabIconFor(kind: TabIconKind, active: boolean) {
@@ -127,6 +137,8 @@ export function BusinessHeader({
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [viAnswer, setViAnswer] = useState<string | null>(null)
+  const [dragTabId, setDragTabId] = useState<string | null>(null)
+  const [tabCtx, setTabCtx] = useState<{ tabId: string; pos: ContextMenuPosition } | null>(null)
   const { channels, roster, spaces, memory, phoneModalOpen } = useWorkspace()
   const { tabs, activeId } = useWorkspaceTabs()
   const isDesktop = isDesktopApp()
@@ -316,6 +328,20 @@ export function BusinessHeader({
           >
             {tabs.map((tab) => {
               const active = tab.id === activeId
+              const dragProps = {
+                draggable: true,
+                onDragStart: () => setDragTabId(tab.id),
+                onDragOver: (e: { preventDefault?: () => void }) => e.preventDefault?.(),
+                onDrop: () => {
+                  if (dragTabId && dragTabId !== tab.id) reorderTabs(dragTabId, tab.id)
+                  setDragTabId(null)
+                },
+                onDragEnd: () => setDragTabId(null),
+                onContextMenu: (e: { preventDefault?: () => void; clientX?: number; clientY?: number }) => {
+                  e.preventDefault?.()
+                  setTabCtx({ tabId: tab.id, pos: { x: e.clientX ?? 120, y: e.clientY ?? 44 } })
+                },
+              }
               return (
                 <XStack
                   key={tab.id}
@@ -323,6 +349,7 @@ export function BusinessHeader({
                     const target = activateTab(tab.id)
                     if (target) jumpTo(target.path)
                   }, `Switch to ${tab.title} tab`)}
+                  {...dragProps}
                   height={28}
                   minW={120}
                   maxW={210}
@@ -333,6 +360,7 @@ export function BusinessHeader({
                   justify="space-between"
                   gap={7}
                   shrink={0}
+                  opacity={dragTabId === tab.id ? 0.5 : 1}
                   style={{
                     backgroundColor: active ? paint.elevated : 'transparent',
                     borderColor: active ? paint.border : 'transparent',
@@ -425,6 +453,61 @@ export function BusinessHeader({
           <DesktopWindowControls />
         </XStack>
       </XStack>
+
+      <ContextMenu
+        pos={tabCtx?.pos ?? null}
+        onClose={() => setTabCtx(null)}
+        items={(() => {
+          if (!tabCtx) return [] as ContextMenuItem[]
+          const target = tabs.find((t) => t.id === tabCtx.tabId)
+          if (!target) return [] as ContextMenuItem[]
+          const items: ContextMenuItem[] = [
+            {
+              id: 'tab-dup',
+              label: 'Duplicate tab',
+              onSelect: () => {
+                const dup = duplicateTab(target.id)
+                if (dup) jumpTo(dup.path)
+              },
+            },
+            {
+              id: 'tab-copy',
+              label: 'Copy link',
+              onSelect: () => {
+                try {
+                  const full = `${window.location.origin}${target.path}`
+                  void navigator.clipboard?.writeText(full)
+                } catch {
+                  /* ignore */
+                }
+              },
+            },
+          ]
+          if (tabs.length > 1) {
+            items.push(
+              {
+                id: 'tab-close',
+                label: 'Close tab',
+                shortcut: '⌘W',
+                dividerBefore: true,
+                onSelect: () => {
+                  const next = closeTab(target.id)
+                  if (next && target.id === activeId) jumpTo(next.path)
+                },
+              },
+              {
+                id: 'tab-close-others',
+                label: 'Close other tabs',
+                onSelect: () => {
+                  const kept = closeOtherTabs(target.id)
+                  if (kept) jumpTo(kept.path)
+                },
+              },
+            )
+          }
+          return items
+        })()}
+      />
 
       {/* OMNIBOX MODAL */}
       {searchOpen ? (

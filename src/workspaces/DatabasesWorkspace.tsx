@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { v1 } from '~/data/api.ts'
 import { call } from '~/data/http.ts'
+import { ContextMenu, type ContextMenuItem, type ContextMenuPosition } from '~/shell/ContextMenu.tsx'
 import { press } from '~/shell/press.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
 import { toggleSplitAgentPane } from '~/workspace/store.ts'
@@ -42,6 +43,10 @@ export function DatabasesWorkspace() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [newRowName, setNewRowName] = useState('')
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(() => new Set())
+  const [anchorIdx, setAnchorIdx] = useState<number | null>(null)
+  const [dragRowId, setDragRowId] = useState<string | null>(null)
+  const [rowCtx, setRowCtx] = useState<{ row: BaseRow; pos: ContextMenuPosition } | null>(null)
 
   const loadTables = useCallback(async () => {
     setLoading(true)
@@ -147,6 +152,88 @@ export function DatabasesWorkspace() {
       })
     } catch {
       /* optimistic local row kept */
+    }
+  }
+
+  const updateTables = (updater: (prev: BaseTable[]) => BaseTable[]) => {
+    setTables((prev) => {
+      const next = updater(prev)
+      void call(v1('kv/team/databases'), {
+        method: 'PUT',
+        body: JSON.stringify({ value: JSON.stringify({ tables: next }) }),
+      }).catch(() => null)
+      return next
+    })
+  }
+
+  const toggleRowSelect = (rowId: string, idx: number, ev: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) => {
+    setSelectedRows((prev) => {
+      const next = new Set(prev)
+      if (ev.shiftKey && anchorIdx !== null) {
+        const [lo, hi] = [Math.min(anchorIdx, idx), Math.max(anchorIdx, idx)]
+        for (let i = lo; i <= hi; i++) {
+          const r = filteredRows[i]
+          if (r) next.add(r.id)
+        }
+      } else if (ev.metaKey || ev.ctrlKey) {
+        if (next.has(rowId)) next.delete(rowId)
+        else next.add(rowId)
+      } else {
+        if (next.has(rowId) && next.size === 1) next.clear()
+        else {
+          next.clear()
+          next.add(rowId)
+        }
+      }
+      return next
+    })
+    setAnchorIdx(idx)
+  }
+
+  const deleteRowIds = (ids: Set<string>) => {
+    if (!table || ids.size === 0) return
+    updateTables((prev) =>
+      prev.map((t) => (t.id === table.id ? { ...t, rows: t.rows.filter((r) => !ids.has(r.id)) } : t)),
+    )
+    setSelectedRows(new Set())
+  }
+
+  const duplicateRow = (row: BaseRow) => {
+    if (!table) return
+    const copy: BaseRow = { id: `row-${Date.now().toString(36)}`, cells: { ...row.cells } }
+    updateTables((prev) =>
+      prev.map((t) => (t.id === table.id ? { ...t, rows: [copy, ...t.rows] } : t)),
+    )
+  }
+
+  const reorderRows = (fromId: string, toId: string) => {
+    if (!table || fromId === toId) return
+    updateTables((prev) =>
+      prev.map((t) => {
+        if (t.id !== table.id) return t
+        const rows = [...t.rows]
+        const fi = rows.findIndex((r) => r.id === fromId)
+        const ti = rows.findIndex((r) => r.id === toId)
+        if (fi === -1 || ti === -1) return t
+        const [moved] = rows.splice(fi, 1)
+        if (!moved) return t
+        rows.splice(ti, 0, moved)
+        return { ...t, rows }
+      }),
+    )
+  }
+
+  const exportSelectedCsv = () => {
+    if (!table) return
+    const rowsToExport = selectedRows.size > 0 ? filteredRows.filter((r) => selectedRows.has(r.id)) : filteredRows
+    const header = table.columns.map((c) => `"${c.name.replace(/"/g, '""')}"`).join(',')
+    const body = rowsToExport
+      .map((r) => table.columns.map((c) => `"${(r.cells[c.id] ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n')
+    try {
+      void navigator.clipboard?.writeText(`${header}\n${body}`)
+    } catch {
+      /* ignore */
     }
   }
 
@@ -282,8 +369,38 @@ export function DatabasesWorkspace() {
       ) : (
         <ScrollArea flex={1} minH={0}>
           <YStack p={16} gap={2}>
+            {selectedRows.size > 0 ? (
+              <XStack
+                px={12}
+                py={8}
+                mb={6}
+                rounded={8}
+                borderWidth={1}
+                items="center"
+                justify="space-between"
+                style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                data-testid="db-bulk-action-bar"
+              >
+                <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
+                  {`${selectedRows.size} selected · Shift+Click range · drag to reorder`}
+                </SizableText>
+                <XStack gap={6}>
+                  <XStack {...press(exportSelectedCsv, 'Copy CSV')} px={9} py={4} rounded={6} borderWidth={1} style={{ borderColor: paint.border }} hoverStyle={{ background: paint.hover }}>
+                    <SizableText fontSize={11.5} style={{ color: paint.ink }}>Copy CSV</SizableText>
+                  </XStack>
+                  <XStack {...press(() => deleteRowIds(selectedRows), 'Delete selected')} px={9} py={4} rounded={6} borderWidth={1} style={{ borderColor: paint.border }} hoverStyle={{ background: paint.hover }}>
+                    <SizableText fontSize={11.5} style={{ color: paint.alert }}>Delete</SizableText>
+                  </XStack>
+                  <XStack {...press(() => setSelectedRows(new Set()), 'Clear selection')} px={9} py={4} rounded={6} hoverStyle={{ background: paint.hover }}>
+                    <SizableText fontSize={11.5} style={{ color: paint.dim }}>Clear</SizableText>
+                  </XStack>
+                </XStack>
+              </XStack>
+            ) : null}
+
             {/* Table Header */}
-            <XStack px={12} py={8} borderBottomWidth={1} style={{ borderBottomColor: paint.rule }}>
+            <XStack px={12} py={8} borderBottomWidth={1} items="center" style={{ borderBottomColor: paint.rule }}>
+              <YStack width={26} shrink={0} />
               {table.columns.map((col, idx) => (
                 <YStack key={col.id} flex={idx === 0 ? 2 : 1} minW={100} pr={8}>
                   <SizableText fontSize={11.5} fontWeight="600" style={{ color: paint.dim }}>
@@ -293,18 +410,54 @@ export function DatabasesWorkspace() {
               ))}
             </XStack>
 
-            {/* Rows */}
-            {filteredRows.map((row) => (
+            {/* Rows (Shift+Click range select, Drag-and-Drop reorder, Right-Click menu) */}
+            {filteredRows.map((row, rowIdx) => {
+              const checked = selectedRows.has(row.id)
+              const rowProps = {
+                draggable: true,
+                onDragStart: () => setDragRowId(row.id),
+                onDragOver: (e: { preventDefault?: () => void }) => e.preventDefault?.(),
+                onDrop: () => {
+                  if (dragRowId && dragRowId !== row.id) reorderRows(dragRowId, row.id)
+                  setDragRowId(null)
+                },
+                onDragEnd: () => setDragRowId(null),
+                onClick: (e: unknown) =>
+                  toggleRowSelect(row.id, rowIdx, e as { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }),
+                onContextMenu: (e: { preventDefault?: () => void; clientX?: number; clientY?: number }) => {
+                  e.preventDefault?.()
+                  setRowCtx({ row, pos: { x: e.clientX ?? 200, y: e.clientY ?? 200 } })
+                },
+              }
+              return (
               <XStack
                 key={row.id}
+                {...rowProps}
                 px={12}
                 py={10}
                 rounded={8}
                 borderBottomWidth={1}
                 items="center"
-                style={{ borderBottomColor: paint.rule }}
-                hoverStyle={{ background: paint.rowHover }}
+                opacity={dragRowId === row.id ? 0.45 : 1}
+                style={{
+                  borderBottomColor: paint.rule,
+                  backgroundColor: checked ? paint.rowActive : 'transparent',
+                }}
+                hoverStyle={checked ? undefined : { background: paint.rowHover }}
+                data-testid={`db-row-${row.id}`}
               >
+                <YStack width={26} shrink={0} items="flex-start" justify="center">
+                  <YStack
+                    width={14}
+                    height={14}
+                    rounded={4}
+                    borderWidth={1}
+                    style={{
+                      borderColor: checked ? paint.ink : paint.border,
+                      backgroundColor: checked ? paint.ink : 'transparent',
+                    }}
+                  />
+                </YStack>
                 {table.columns.map((col, idx) => {
                   const val = row.cells[col.id] ?? ''
                   return (
@@ -322,7 +475,8 @@ export function DatabasesWorkspace() {
                   )
                 })}
               </XStack>
-            ))}
+              )
+            })}
 
             {/* Inline Quick Add Row */}
             <XStack px={12} py={10} gap={8} items="center">
@@ -348,6 +502,40 @@ export function DatabasesWorkspace() {
           </YStack>
         </ScrollArea>
       )}
+
+      <ContextMenu
+        pos={rowCtx?.pos ?? null}
+        onClose={() => setRowCtx(null)}
+        items={
+          rowCtx
+            ? ([
+                {
+                  id: 'db-dup',
+                  label: 'Duplicate row',
+                  onSelect: () => duplicateRow(rowCtx.row),
+                },
+                {
+                  id: 'db-copy-json',
+                  label: 'Copy row JSON',
+                  onSelect: () => {
+                    try {
+                      void navigator.clipboard?.writeText(JSON.stringify(rowCtx.row.cells, null, 2))
+                    } catch {
+                      /* ignore */
+                    }
+                  },
+                },
+                {
+                  id: 'db-del',
+                  label: 'Delete row',
+                  danger: true,
+                  dividerBefore: true,
+                  onSelect: () => deleteRowIds(new Set([rowCtx.row.id])),
+                },
+              ] satisfies ContextMenuItem[])
+            : []
+        }
+      />
     </YStack>
   )
 }

@@ -644,7 +644,7 @@ export function TeamLanding() {
               </SizableText>
               <a href={START} style={{ textDecoration: 'none' }}>
                 <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.mute }}>
-                  Create a team — $20/seat/mo →
+                  Included from $15/mo · Team bundles from $20/seat →
                 </SizableText>
               </a>
             </XStack>
