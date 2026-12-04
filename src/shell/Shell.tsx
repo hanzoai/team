@@ -26,6 +26,7 @@ import { BusinessHeader } from './BusinessHeader.tsx'
 import { ConnectOrgModal, openConnectModal } from './ConnectOrgModal.tsx'
 import { CreateModal } from './CreateModal.tsx'
 import { INLINE_ASIDE, INLINE_NAV, PAD, PANE_ROUND, SEAM } from './measure.ts'
+import { hydrateWorkspaceMods, registerGlobalModApi } from './modsStore.ts'
 import { press } from './press.ts'
 import { Rail } from './Rail.tsx'
 import { RightPane } from './RightPane.tsx'
@@ -77,6 +78,11 @@ export const Shell = ({ children }: ShellProps) => {
   const [drawer, setDrawer] = useState(false)
 
   useEffect(() => setDrawer(false), [pathname, search])
+
+  useEffect(() => {
+    registerGlobalModApi()
+    void hydrateWorkspaceMods()
+  }, [])
 
   // Keep active browser tab synced with live route & item title
   useEffect(() => {
