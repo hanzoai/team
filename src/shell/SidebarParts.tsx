@@ -76,7 +76,7 @@ export function WorkspaceNavItem({
   icon: ReactNode
   active: boolean
   onPress: () => void
-  testId: string
+  testId?: string
 }) {
   return (
     <XStack
@@ -120,25 +120,27 @@ export function SectionHead({
   addLabel,
 }: {
   label: string
-  onAdd: () => void
-  addLabel: string
+  onAdd?: () => void
+  addLabel?: string
 }) {
   return (
     <XStack px={8} pt={4} pb={2} items="center" justify="space-between">
       <SizableText fontSize={10.5} fontWeight="700" style={{ color: paint.dim, letterSpacing: 0.6 }}>
         {label}
       </SizableText>
-      <XStack
-        {...press(onAdd, addLabel)}
-        width={18}
-        height={18}
-        rounded={4}
-        items="center"
-        justify="center"
-        hoverStyle={{ background: paint.rowHover }}
-      >
-        <Plus size={12} color={paint.dim} />
-      </XStack>
+      {onAdd && addLabel ? (
+        <XStack
+          {...press(onAdd, addLabel)}
+          width={18}
+          height={18}
+          rounded={4}
+          items="center"
+          justify="center"
+          hoverStyle={{ background: paint.rowHover }}
+        >
+          <Plus size={12} color={paint.dim} />
+        </XStack>
+      ) : null}
     </XStack>
   )
 }

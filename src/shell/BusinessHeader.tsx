@@ -68,12 +68,19 @@ export type BusinessHeaderProps = {
 
 const OMNIBOX_WORKSPACES = [
   { id: 'ws-home', kind: 'surface' as const, label: 'Home — Workspace Briefing', desc: 'Overview, inbox notifications & quick dispatch', path: '/home' },
-  { id: 'ws-inbox', kind: 'surface' as const, label: 'Inbox — Mentions & Notifications', desc: 'Mentions, direct messages & thread replies', path: '/inbox' },
+  { id: 'ws-inbox', kind: 'surface' as const, label: 'Inbox — Mentions & Approvals', desc: 'Mentions, direct messages & pending approvals', path: '/inbox' },
+  { id: 'ws-mail', kind: 'surface' as const, label: 'Mail — Multi-Account Email Triage', desc: 'Focus / Signal / Noise inbox with keyboard triage', path: '/mail' },
   { id: 'ws-threads', kind: 'surface' as const, label: 'Threads — Followed Discussions', desc: 'Active channel discussions & replies', path: '/threads' },
+  { id: 'ws-calls', kind: 'surface' as const, label: 'Calls — Recordings & Transcripts', desc: 'Recorded calls, speaker transcripts & AI summaries', path: '/calls' },
   { id: 'ws-office', kind: 'surface' as const, label: 'Office — Virtual HQ & Live Voice', desc: 'LiveKit rooms, humans & AI agents', path: '/office' },
-  { id: 'ws-work', kind: 'surface' as const, label: 'Work — Issues & Kanban Board', desc: 'Tracked issues, projects & objectives', path: '/issues' },
-  { id: 'ws-spaces', kind: 'surface' as const, label: 'Spaces — Workspace Documents', desc: 'Teamspaces & collaborative docs', path: '/spaces' },
-  { id: 'ws-memory', kind: 'surface' as const, label: 'Memory — Knowledge & Agents', desc: 'Workspace docs & agent directory', path: '/memory' },
+  { id: 'ws-work', kind: 'surface' as const, label: 'Tasks — Issues & Kanban Board', desc: 'Tracked issues, projects & objectives', path: '/issues' },
+  { id: 'ws-spaces', kind: 'surface' as const, label: 'Docs & Spaces — Markdown Documents', desc: 'Collaborative markdown docs & @links', path: '/spaces' },
+  { id: 'ws-canvas', kind: 'surface' as const, label: 'Canvas — 2D Spatial Board', desc: 'Draggable notes & linked tasks/docs/channels', path: '/canvas' },
+  { id: 'ws-databases', kind: 'surface' as const, label: 'Databases — Hanzo Base Tables', desc: 'Typed tables & board views', path: '/databases' },
+  { id: 'ws-calendar', kind: 'surface' as const, label: 'Calendar — Schedule & Booking Links', desc: 'Team calendar & agent scheduling', path: '/calendar' },
+  { id: 'ws-agents', kind: 'surface' as const, label: 'Agents — Routines & Skills', desc: 'Scheduled agent routines & reusable skills', path: '/agents' },
+  { id: 'ws-crm', kind: 'surface' as const, label: 'CRM — Companies, People & Deals', desc: 'Customer records & sales pipelines', path: '/crm' },
+  { id: 'ws-memory', kind: 'surface' as const, label: 'Memory — Team Knowledge Graph', desc: 'Workspace docs & agent directory', path: '/memory' },
 ]
 
 export function BusinessHeader({
@@ -199,26 +206,28 @@ export function BusinessHeader({
   }
 
   return (
-    <XStack
-      render="header"
-      height={38}
-      px={8}
-      items="center"
-      justify="space-between"
-      shrink={0}
-      borderBottomWidth={1}
-      data-slot="title-bar"
-      data-tauri-drag-region={isDesktop ? '' : undefined}
-      onMouseDown={isDesktop ? dragDesktopWindow : undefined}
-      onDoubleClick={isDesktop ? toggleDesktopMaximize : undefined}
-      style={{
-        backgroundColor: paint.ground,
-        borderBottomColor: paint.barRule,
-        backdropFilter: 'none',
-        WebkitBackdropFilter: 'none',
-      }}
-      data-testid="hanzo-business-header"
-    >
+    <>
+      {isDesktop ? (
+        <XStack
+          render="header"
+          height={36}
+          px={8}
+          items="center"
+          justify="space-between"
+          shrink={0}
+          borderBottomWidth={1}
+          data-slot="title-bar"
+          data-tauri-drag-region=""
+          onMouseDown={dragDesktopWindow}
+          onDoubleClick={toggleDesktopMaximize}
+          style={{
+            backgroundColor: paint.ground,
+            borderBottomColor: paint.barRule,
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+          }}
+          data-testid="hanzo-business-header"
+        >
       {/* LEFT: [F-menu], [PanelLeft], [<], [>] */}
       <XStack
         items="center"
@@ -340,6 +349,8 @@ export function BusinessHeader({
         </XStack>
         <DesktopWindowControls />
       </XStack>
+        </XStack>
+      ) : null}
 
       {/* OMNIBOX MODAL */}
       {searchOpen ? (
@@ -572,7 +583,7 @@ export function BusinessHeader({
           </YStack>
         </YStack>
       ) : null}
-    </XStack>
+    </>
   )
 }
 

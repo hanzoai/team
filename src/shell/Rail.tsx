@@ -1,26 +1,40 @@
 /**
- * COL 1 — Discord-Style Guild / Organization Rail (`56px`, `#000000`, `1px` `#222222` right border)
+ * COL 1 — Unified Icon-Only Surface Rail (`48px`, obsidian floating-pane geometry)
  *
- * - Top squircle: Official 7-path `@hanzo/logo` mark (Home / Command Center)
- * - `1px` divider
- * - Org squircles: `H` Hanzo [active white left pill flush on rail edge], `L` Lux, `Z` Zoo, `S` Science
- * - `+` Create / Join Organization
+ * Top:     `+` Quick Create menu, `Search` (⌘K omnibox)
+ * Center:  All primary workspace surfaces (Home, Inbox, Chat, Tasks, Docs,
+ *          Calendar, Calls & HQ, CRM, Memory, Bots) — crisp white active pill
+ * Bottom:  Org switcher (`H`/`L`/`Z`/`S` + cross-app links), Shortcuts (`?`), Settings
  */
-import { SizableText, Tooltip, TooltipContent, TooltipTrigger, YStack } from '@hanzo/ui'
-import { Plus } from '@hanzogui/lucide-icons-2'
+import { Popover, Separator } from '@hanzo/gui'
+import { SizableText, Tooltip, TooltipContent, TooltipTrigger, XStack, YStack } from '@hanzo/ui'
+import {
+  Check,
+  HelpCircle,
+  PanelRight,
+  Plus,
+  Search,
+  Settings,
+} from '@hanzogui/lucide-icons-2'
+import { useState } from 'react'
 import { useLocation } from 'react-router'
 
+import { openSettingsModal } from '~/settings/SettingsModal.tsx'
 import { paint, ring, round } from '~/theme/theme.ts'
-import { selectGuildOrg, useWorkspace } from '~/workspace/store.ts'
+import { selectGuildOrg, toggleSplitAgentPane, useWorkspace } from '~/workspace/store.ts'
 import type { RailAccountMenuProps } from './BusinessHeader.tsx'
 import { openConnectModal } from './ConnectOrgModal.tsx'
+import { openCreateModal } from './CreateModal.tsx'
 import { RAIL, STEP } from './measure.ts'
 import { press } from './press.ts'
+import { SURFACES, surfaceAt } from './surfaces.ts'
+import { TEAM_CROSS_APPS } from './unified.ts'
 
 export type RailProps = {
   notices?: boolean
   onNotices?: () => void
   onSurface: (path: string) => void
+  onShortcuts?: () => void
   account?: RailAccountMenuProps
 }
 
@@ -39,10 +53,24 @@ export function HanzoLogoMark({ size = 20 }: { size?: number }) {
   )
 }
 
-export const Rail = ({ onSurface, account }: RailProps) => {
+const RAIL_SURFACES = SURFACES.filter((s) => !['people', 'memory', 'bots'].includes(s.id))
+
+export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
   const { pathname } = useLocation()
-  const { orgs, activeOrgId } = useWorkspace()
-  const onHome = pathname === '/home'
+  const { orgs, activeOrgId, inboxUnread } = useWorkspace()
+  const [orgOpen, setOrgOpen] = useState(false)
+
+  const currentSurface = surfaceAt(pathname)
+  const activeOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0]
+  const userInitials = (account?.user?.name || 'H')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'H'
+
+  const openOmnibox = () => {
+    openCreateModal({ searchMode: true })
+  }
 
   return (
     <YStack
@@ -51,132 +79,306 @@ export const Rail = ({ onSurface, account }: RailProps) => {
       height="100%"
       items="center"
       justify="space-between"
-      py={10}
-      borderRightWidth={1}
-      style={{ backgroundColor: paint.rail, borderRightColor: paint.railRule }}
+      py={8}
+      style={{ backgroundColor: paint.rail }}
       data-parity-key="shell.rail"
       data-testid="guild-org-rail"
     >
-      <YStack items="center" width={RAIL} gap={8}>
-        {/* Top Squircle: Official 7-path Hanzo Command Center / Home */}
-        <YStack width={RAIL} items="center" justify="center" position="relative">
-          {onHome ? (
+      {/* Top: Create Spotlight (+) & Search (⌘K), then Primary Surface Icons */}
+      <YStack items="center" width={RAIL} gap={4}>
+        {/* Create Spotlight (+) */}
+        <Tooltip>
+          <TooltipTrigger>
             <YStack
-              position="absolute"
-              l={0}
-              width={3}
-              height={18}
-              rounded={round.pill}
-              style={{ backgroundColor: paint.railFgActive }}
-            />
-          ) : null}
-          <Tooltip>
-            <TooltipTrigger>
-              <YStack
-                {...press(() => onSurface('/home'), 'Hanzo Command Center (Home)')}
-                width={STEP}
-                height={STEP}
-                rounded={12}
-                items="center"
-                justify="center"
-                borderWidth={1}
-                style={{
-                  backgroundColor: onHome ? paint.railActive : paint.elevated,
-                  borderColor: onHome ? paint.border : paint.rule,
-                  color: paint.railFgActive,
-                }}
-                hoverStyle={{ background: paint.railActive }}
-                focusVisibleStyle={ring}
-                data-testid="guild-rail-home"
-              >
-                <HanzoLogoMark size={19} />
-              </YStack>
-            </TooltipTrigger>
-            <TooltipContent>Hanzo Command Center · Home</TooltipContent>
-          </Tooltip>
-        </YStack>
+              {...press(() => openCreateModal(), 'Create new document, design, sheet, or file')}
+              width={STEP}
+              height={STEP}
+              rounded={10}
+              items="center"
+              justify="center"
+              hoverStyle={{ background: paint.hover }}
+              focusVisibleStyle={ring}
+              data-testid="rail-quick-new"
+            >
+              <Plus size={17} color={paint.railFg} />
+            </YStack>
+          </TooltipTrigger>
+          <TooltipContent>Create new (+)</TooltipContent>
+        </Tooltip>
 
-        {/* 1px Guild Divider */}
-        <YStack width={28} height={1} style={{ backgroundColor: paint.railRule }} />
+        {/* Search (⌘K) */}
+        <Tooltip>
+          <TooltipTrigger>
+            <YStack
+              {...press(openOmnibox, 'Search or ask anything (⌘K)')}
+              width={STEP}
+              height={STEP}
+              rounded={10}
+              items="center"
+              justify="center"
+              hoverStyle={{ background: paint.hover }}
+              focusVisibleStyle={ring}
+              data-testid="rail-search-trigger"
+            >
+              <Search size={16} color={paint.railFg} />
+            </YStack>
+          </TooltipTrigger>
+          <TooltipContent>Search · ⌘K</TooltipContent>
+        </Tooltip>
 
-        {/* Organization Squircles: H (Hanzo), L (Lux), Z (Zoo), S (Science) */}
-        <YStack items="center" width={RAIL} gap={8} data-parity-key="shell.orgs">
-          {orgs.map((org) => {
-            const active = org.id === activeOrgId
+        <YStack width={22} height={1} my={4} style={{ backgroundColor: paint.rule }} />
+
+        {/* Surface Navigation Icons */}
+        <YStack items="center" width={RAIL} gap={3} data-parity-key="shell.surfaces">
+          {RAIL_SURFACES.map((surface) => {
+            const Icon = surface.icon
+            const active = currentSurface?.id === surface.id
+            const showDot = surface.id === 'inbox' && inboxUnread > 0
             return (
-              <YStack key={org.id} width={RAIL} items="center" justify="center" position="relative">
-                {active ? (
+              <Tooltip key={surface.id}>
+                <TooltipTrigger>
                   <YStack
-                    position="absolute"
-                    l={0}
-                    width={3}
-                    height={onHome ? 10 : 20}
-                    rounded={round.pill}
-                    style={{ backgroundColor: paint.railFgActive }}
-                    data-testid={`guild-pill-${org.id}`}
-                  />
-                ) : null}
-                <Tooltip>
-                  <TooltipTrigger>
-                    <YStack
-                      {...press(() => {
-                        selectGuildOrg(org.id)
-                        account?.onSelectOrg?.(org.id)
-                      }, `${org.name} organization`)}
-                      width={STEP}
-                      height={STEP}
-                      rounded={active ? 12 : 19}
-                      items="center"
-                      justify="center"
-                      borderWidth={1}
-                      style={{
-                        backgroundColor: active ? paint.railActive : paint.surface,
-                        borderColor: active ? paint.border : paint.rule,
-                      }}
-                      hoverStyle={{ background: paint.railActive }}
-                      focusVisibleStyle={ring}
-                      data-testid={`guild-org-${org.id}`}
-                    >
-                      <SizableText
-                        fontSize={13}
-                        fontWeight={active ? '700' : '600'}
-                        style={{ color: active ? paint.railFgActive : paint.railFg }}
-                      >
-                        {org.letter}
-                      </SizableText>
-                    </YStack>
-                  </TooltipTrigger>
-                  <TooltipContent>{`${org.name} — ${org.subtitle}`}</TooltipContent>
-                </Tooltip>
-              </YStack>
+                    {...press(() => onSurface(surface.path), surface.label)}
+                    width={STEP}
+                    height={STEP}
+                    rounded={10}
+                    items="center"
+                    justify="center"
+                    position="relative"
+                    style={{
+                      backgroundColor: active ? paint.railActive : 'transparent',
+                      color: active ? paint.railFgActive : paint.railFg,
+                    }}
+                    hoverStyle={active ? undefined : { background: paint.hover }}
+                    focusVisibleStyle={ring}
+                    data-testid={surface.id === 'home' ? 'guild-rail-home' : `rail-surface-${surface.id}`}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    <Icon size={17} color={active ? paint.railFgActive : paint.railFg} />
+                    {showDot ? (
+                      <YStack
+                        position="absolute"
+                        t={6}
+                        r={6}
+                        width={6}
+                        height={6}
+                        rounded={round.pill}
+                        style={{ backgroundColor: paint.speaking }}
+                      />
+                    ) : null}
+                  </YStack>
+                </TooltipTrigger>
+                <TooltipContent>{surface.label}</TooltipContent>
+              </Tooltip>
             )
           })}
+        </YStack>
+      </YStack>
 
-          {/* + Create / Join Organization */}
-          <Tooltip>
-            <TooltipTrigger>
-              <YStack
+      {/* Bottom: Split Agent, Org Switcher, Shortcuts, Settings/Profile */}
+      <YStack items="center" width={RAIL} gap={4} data-parity-key="shell.orgs">
+        <Tooltip>
+          <TooltipTrigger>
+            <YStack
+              {...press(() => toggleSplitAgentPane(), 'Toggle Agent split pane (⌘\\)')}
+              width={STEP}
+              height={STEP}
+              rounded={10}
+              items="center"
+              justify="center"
+              hoverStyle={{ background: paint.hover }}
+              focusVisibleStyle={ring}
+              data-testid="rail-split-agent"
+            >
+              <PanelRight size={16} strokeWidth={1.85} color={paint.railFg} />
+            </YStack>
+          </TooltipTrigger>
+          <TooltipContent>Split Agent Pane · ⌘\</TooltipContent>
+        </Tooltip>
+
+        {/* Organization & Cross-App Switcher */}
+        <Popover open={orgOpen} onOpenChange={setOrgOpen} placement="right-end" allowFlip stayInFrame>
+          <Popover.Trigger asChild>
+            <YStack
+              {...press(() => setOrgOpen((v) => !v), 'Switch organization or Hanzo app')}
+              width={STEP}
+              height={STEP}
+              rounded={10}
+              items="center"
+              justify="center"
+              borderWidth={1}
+              style={{ backgroundColor: paint.elevated, borderColor: paint.border, color: paint.ink }}
+              hoverStyle={{ background: paint.hover }}
+              focusVisibleStyle={ring}
+              data-testid="guild-org-switcher"
+            >
+              {activeOrg?.letter ? (
+                <SizableText fontSize={12} fontWeight="700" style={{ color: paint.ink }}>
+                  {activeOrg.letter}
+                </SizableText>
+              ) : (
+                <HanzoLogoMark size={15} />
+              )}
+            </YStack>
+          </Popover.Trigger>
+          <Popover.Content
+            role="menu"
+            borderWidth={1}
+            rounded={10}
+            p={8}
+            width={230}
+            style={{ backgroundColor: paint.card, borderColor: paint.border, zIndex: 100000 }}
+          >
+            <YStack gap={4} width="100%">
+              <SizableText px={6} py={2} fontSize={10.5} fontWeight="600" style={{ color: paint.dim }}>
+                ORGANIZATIONS (X-ORG-ID)
+              </SizableText>
+              {orgs.map((org) => {
+                const active = org.id === activeOrgId
+                return (
+                  <XStack
+                    key={org.id}
+                    {...press(() => {
+                      setOrgOpen(false)
+                      selectGuildOrg(org.id)
+                      account?.onSelectOrg?.(org.id)
+                    }, org.name)}
+                    px={8}
+                    py={6}
+                    rounded={6}
+                    items="center"
+                    justify="space-between"
+                    style={{ backgroundColor: active ? paint.rowActive : 'transparent' }}
+                    hoverStyle={{ background: paint.rowHover }}
+                    data-testid={`guild-org-${org.id}`}
+                  >
+                    <XStack items="center" gap={8}>
+                      <YStack
+                        width={20}
+                        height={20}
+                        rounded={6}
+                        items="center"
+                        justify="center"
+                        style={{ backgroundColor: paint.elevated, borderWidth: 1, borderColor: paint.border }}
+                      >
+                        <SizableText fontSize={10.5} fontWeight="700" style={{ color: paint.ink }}>
+                          {org.letter}
+                        </SizableText>
+                      </YStack>
+                      <SizableText fontSize={12.5} fontWeight={active ? '600' : '400'} style={{ color: paint.ink }}>
+                        {org.name}
+                      </SizableText>
+                    </XStack>
+                    {active ? <Check size={13} color={paint.ink} /> : null}
+                  </XStack>
+                )
+              })}
+              <XStack
                 {...press(() => {
+                  setOrgOpen(false)
                   if (account?.onConnectOrg) account.onConnectOrg()
                   else openConnectModal('connect')
                 }, 'Create or join organization')}
-                width={STEP}
-                height={STEP}
-                rounded={19}
+                px={8}
+                py={6}
+                rounded={6}
+                gap={7}
                 items="center"
-                justify="center"
-                borderWidth={1}
-                style={{ backgroundColor: paint.surface, borderColor: paint.rule }}
-                hoverStyle={{ background: paint.railActive }}
-                focusVisibleStyle={ring}
+                hoverStyle={{ background: paint.rowHover }}
                 data-testid="guild-org-add"
               >
-                <Plus size={16} color={paint.railFg} />
+                <Plus size={13} color={paint.mute} />
+                <SizableText fontSize={12} style={{ color: paint.mute }}>
+                  Add organization
+                </SizableText>
+              </XStack>
+
+              <Separator borderColor={paint.rule} my={4} />
+
+              <SizableText px={6} py={2} fontSize={10.5} fontWeight="600" style={{ color: paint.dim }}>
+                HANZO ECOSYSTEM
+              </SizableText>
+              <XStack flexWrap="wrap" gap={4} px={4}>
+                {TEAM_CROSS_APPS.map((item) => (
+                  <XStack
+                    key={item.id}
+                    {...press(() => {
+                      setOrgOpen(false)
+                      if (item.internalPath) onSurface(item.internalPath)
+                      else window.open(item.href, '_blank', 'noopener,noreferrer')
+                    }, `Open ${item.label}`)}
+                    px={8}
+                    py={4}
+                    rounded={6}
+                    borderWidth={1}
+                    style={{ borderColor: paint.border }}
+                    hoverStyle={{ background: paint.hover }}
+                  >
+                    <SizableText fontSize={11.5} style={{ color: paint.ink }}>
+                      {item.label}
+                    </SizableText>
+                  </XStack>
+                ))}
+              </XStack>
+            </YStack>
+          </Popover.Content>
+        </Popover>
+
+        {onShortcuts ? (
+          <Tooltip>
+            <TooltipTrigger>
+              <YStack
+                {...press(onShortcuts, 'Keyboard shortcuts (⌘/)')}
+                width={STEP}
+                height={STEP}
+                rounded={10}
+                items="center"
+                justify="center"
+                hoverStyle={{ background: paint.hover }}
+                focusVisibleStyle={ring}
+              >
+                <HelpCircle size={16} color={paint.railFg} />
               </YStack>
             </TooltipTrigger>
-            <TooltipContent>Create or join organization</TooltipContent>
+            <TooltipContent>Shortcuts · ⌘/</TooltipContent>
           </Tooltip>
-        </YStack>
+        ) : null}
+
+        {/* Settings + User Badge */}
+        <Tooltip>
+          <TooltipTrigger>
+            <YStack
+              {...press(() => openSettingsModal('general'), 'Settings (⌘,)')}
+              width={STEP}
+              height={STEP}
+              rounded={10}
+              items="center"
+              justify="center"
+              position="relative"
+              hoverStyle={{ background: paint.hover }}
+              focusVisibleStyle={ring}
+              data-testid="rail-settings-trigger"
+            >
+              <Settings size={16} color={paint.railFg} />
+              <YStack
+                position="absolute"
+                b={2}
+                r={2}
+                px={3}
+                height={13}
+                rounded={round.pill}
+                items="center"
+                justify="center"
+                style={{ backgroundColor: paint.railActive }}
+              >
+                <SizableText fontSize={8} fontWeight="700" style={{ color: paint.railFgActive }}>
+                  {userInitials}
+                </SizableText>
+              </YStack>
+            </YStack>
+          </TooltipTrigger>
+          <TooltipContent>Settings · ⌘,</TooltipContent>
+        </Tooltip>
       </YStack>
     </YStack>
   )

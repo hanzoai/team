@@ -18,11 +18,18 @@ import { Files } from '~/handoff/Files.tsx'
 import { launchPathFor, readTeamSettings } from '~/settings/preferences.ts'
 import { Shell } from '~/shell'
 import { AllProjectsScreen } from '~/tracker/ProjectsWorkspace'
+import { AgentsWorkspace } from '~/workspaces/AgentsWorkspace.tsx'
+import { CalendarWorkspace } from '~/workspaces/CalendarWorkspace.tsx'
+import { CallsWorkspace } from '~/workspaces/CallsWorkspace.tsx'
+import { CanvasWorkspace } from '~/workspaces/CanvasWorkspace.tsx'
+import { DatabasesWorkspace } from '~/workspaces/DatabasesWorkspace.tsx'
 import { HomeWorkspace } from '~/workspaces/HomeWorkspace.tsx'
 import { InboxWorkspace } from '~/workspaces/InboxWorkspace.tsx'
+import { MailWorkspace } from '~/workspaces/MailWorkspace.tsx'
 import { MemoryWorkspace } from '~/workspaces/MemoryWorkspace.tsx'
 import { OfficeWorkspace } from '~/workspaces/OfficeWorkspace.tsx'
 import { SpacesWorkspace } from '~/workspaces/SpacesWorkspace.tsx'
+import { StudioWorkspace } from '~/workspaces/StudioWorkspace.tsx'
 import { ThreadsWorkspace } from '~/workspaces/ThreadsWorkspace.tsx'
 import { WorkWorkspace } from '~/workspaces/WorkWorkspace.tsx'
 
@@ -63,14 +70,23 @@ export const routes: RouteObject[] = [
   { path: '/home', element: stage(<HomeWorkspace />) },
   { path: '/overview', element: <Navigate to="/home" replace /> },
   { path: '/inbox', element: stage(<InboxWorkspace />) },
+  { path: '/mail', element: stage(<MailWorkspace />) },
   { path: '/threads', element: stage(<ThreadsWorkspace />) },
   { path: '/office', element: stage(<OfficeWorkspace />) },
+  { path: '/calls', element: stage(<CallsWorkspace />) },
   { path: '/meet', element: <Navigate to="/office" replace /> },
   { path: '/meet/:room', element: <Navigate to="/office" replace /> },
   { path: '/spaces', element: stage(<SpacesWorkspace />) },
   { path: '/spaces/:id', element: stage(<SpacesWorkspace />) },
+  { path: '/studio', element: stage(<StudioWorkspace />) },
+  { path: '/studio/:kind', element: stage(<StudioWorkspace />) },
+  { path: '/studio/:kind/:id', element: stage(<StudioWorkspace />) },
+  { path: '/databases', element: stage(<DatabasesWorkspace />) },
+  { path: '/canvas', element: stage(<CanvasWorkspace />) },
   { path: '/files', element: stage(<Files />) },
   { path: '/docs', element: <Navigate to="/spaces" replace /> },
+  { path: '/calendar', element: stage(<CalendarWorkspace />) },
+  { path: '/cal', element: <Navigate to="/calendar" replace /> },
   { path: '/memory', element: stage(<MemoryWorkspace />) },
 
   // Discord × Mattermost Channels & DMs
@@ -88,10 +104,10 @@ export const routes: RouteObject[] = [
   { path: '/projects/:id/issues/:view', element: stage(<WorkWorkspace />) },
   { path: '/projects/:id/:page', element: <ProjectRoot /> },
 
-  // Bots & CRM
+  // Bots, Agents & CRM
   { path: '/bots', element: stage(<ToHanzoBot />) },
-  { path: '/agents', element: <Navigate to="/office" replace /> },
-  { path: '/agents/:id', element: stage(<OfficeWorkspace />) },
+  { path: '/agents', element: stage(<AgentsWorkspace />) },
+  { path: '/agents/:id', element: stage(<AgentsWorkspace />) },
   { path: '/crm', element: stage(<CrmScreen />) },
   ...RETIRED.map((s) => ({ path: `/crm/${s}`, element: <Retired /> })),
   { path: '/crm/:tab', element: stage(<CrmScreen />) },

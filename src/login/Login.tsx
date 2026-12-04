@@ -19,6 +19,7 @@ import { gap, paint, round, rung } from '~/theme/theme.ts'
 import { Callback } from './Callback.tsx'
 import { cart, START } from './start.ts'
 import { TeamCheckoutLinks } from './TeamCheckoutLinks.tsx'
+import { TeamLanding } from './TeamLanding.tsx'
 
 const CALLBACK = '/auth/callback'
 const SITE = 'https://hanzo.ai'
@@ -263,9 +264,13 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
   }, [session, guest, space, enrolNow, enrolment])
 
   if (window.location.pathname === CALLBACK) return <Callback />
+  if (window.location.pathname === '/landing' || window.location.pathname === '/welcome') return <TeamLanding />
   if (window.location.pathname === START) return <Forward to={cart(window.location.search, window.location.origin)} />
   if (session === 'unknown') return <Waiting />
-  if (session === 'out') return <Login />
+  if (session === 'out') {
+    if (!isDesktopApp() && window.location.pathname !== '/login') return <TeamLanding />
+    return <Login />
+  }
   if (guest) return <>{children}</>
 
   const account = who?.email ?? who?.label ?? null

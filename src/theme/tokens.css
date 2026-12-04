@@ -46,20 +46,20 @@
   --preview-light-accent: #27272a;
   --preview-light-line: #e4e4e7;
 
-  /* ——— Zen Dark Surface Ladder (Bot Near-Black Unified) ——— */
-  --background: #090909;
-  --pane-floor: #090909;
-  --pane-fill: #090909;
-  --side-fill: #0c0c0c;
-  --pane-round: 14px;
-  --pane-edge: rgba(255, 255, 255, 0.1);
+  /* ——— Zen Dark Surface Ladder (Unified Hanzo Obsidian Floating Panes) ——— */
+  --background: #0e0e0e;
+  --pane-floor: #0e0e0e;
+  --pane-fill: #121212;
+  --side-fill: #121212;
+  --pane-round: 12px;
+  --pane-edge: rgba(255, 255, 255, 0.08);
   --surface-card-emphasis: #18181b;
   --secondary: #1e1e22;
-  --popover: #141414;
-  --card: #141414;
-  --surface-1: #141414;
-  --surface-2: #18181b;
-  --surface-3: #1f1f23;
+  --popover: #161618;
+  --card: #161618;
+  --surface-1: #161618;
+  --surface-2: #1c1c20;
+  --surface-3: #242429;
   --border: #222222;
   --primary: #fafafa;
   --primary-foreground: #09090b;
@@ -94,48 +94,48 @@
   --settings-row-hover: #161618;
   --settings-row-active: #1f1f23;
 
-  --shell-bar-h: 38px;
-  --shell-bar-bg: #090909;
-  --shell-bar-border: #1e1e1e;
-  --shell-rail-bg: #090909;
-  --shell-rail-border: #1e1e1e;
-  --shell-rail-active: #1c1c20;
-  --shell-rail-fg: #9c9ca6;
-  --shell-rail-fg-active: #fafafa;
-  --shell-sidebar-bg: #0c0c0c;
-  --shell-sidebar-border: #1e1e1e;
-  --shell-row-active: #1d1d22;
-  --shell-row-hover: #151518;
-  --shell-canvas-bg: #090909;
+  --shell-bar-h: 36px;
+  --shell-bar-bg: #0e0e0e;
+  --shell-bar-border: rgba(255, 255, 255, 0.06);
+  --shell-rail-bg: #0e0e0e;
+  --shell-rail-border: transparent;
+  --shell-rail-active: #fafafa;
+  --shell-rail-fg: #8c8c96;
+  --shell-rail-fg-active: #09090b;
+  --shell-sidebar-bg: #121212;
+  --shell-sidebar-border: rgba(255, 255, 255, 0.08);
+  --shell-row-active: #1f1f23;
+  --shell-row-hover: #18181b;
+  --shell-canvas-bg: #121212;
   --shell-avatar-bg: #232329;
   --shell-avatar-fg: #fafafa;
 
-  --composer-fill: #141414;
-  --composer-edge: #222222;
+  --composer-fill: #161618;
+  --composer-edge: rgba(255, 255, 255, 0.1);
   --composer-accent: #fafafa;
   --composer-accent-fg: #09090b;
   --composer-warn: #d98254;
-  --chat-user-bg: #18181c;
+  --chat-user-bg: #1c1c20;
   --chat-user-fg: #fafafa;
 
   /* ——— Team roles ——— */
-  --team-ground: #090909;
-  --team-canvas: #090909;
-  --team-surface: #0c0c0c;
-  --team-elevated: #141414;
-  --team-hover: #1a1a1e;
-  --team-border: #222222;
+  --team-ground: #0e0e0e;
+  --team-canvas: #121212;
+  --team-surface: #121212;
+  --team-elevated: #18181b;
+  --team-hover: #1f1f23;
+  --team-border: #242428;
   --team-fg: #f4f4f5;
   --team-secondary: #a1a1aa;
-  --team-sidebar: #0c0c0c;
-  --team-panel: #090909;
-  --team-aside: #0c0c0c;
-  --team-dock: #0a0a0c;
-  --team-omnibox: #141414;
-  --team-omnibox-edge: #222222;
-  --team-card: #141414;
-  --team-code: #0c0c0e;
-  --team-code-edge: #222222;
+  --team-sidebar: #121212;
+  --team-panel: #121212;
+  --team-aside: #121212;
+  --team-dock: #121212;
+  --team-omnibox: #161618;
+  --team-omnibox-edge: rgba(255, 255, 255, 0.08);
+  --team-card: #161618;
+  --team-code: #0e0e10;
+  --team-code-edge: #242428;
   --team-bar: var(--shell-bar-bg);
   --team-bar-rule: var(--shell-bar-border);
   --team-rail: var(--shell-rail-bg);
@@ -210,6 +210,15 @@
   --team-doing: var(--team-hue-1);
   --team-done: #22c55e;
   --team-urgent: var(--team-alert);
+  --team-modal-glow: radial-gradient(circle at 50% 42%, rgba(120, 128, 170, 0.16) 0%, rgba(18, 18, 18, 0) 70%);
+  --team-modal-shadow: 0 24px 80px rgba(0, 0, 0, 0.58);
+  --team-landing-bg: #050506;
+  --team-landing-hero-gradient: radial-gradient(circle at 18% 18%, #e076eb 0%, #9b45d4 40%, #5c2294 76%, #341357 100%);
+  --team-landing-cta-glow: 0 0 32px rgba(255, 255, 255, 0.26);
+  --team-landing-tab-bg: rgba(18, 12, 28, 0.44);
+  --team-landing-tab-border: rgba(255, 255, 255, 0.18);
+  --team-landing-window-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  --team-display-font: Georgia, "Iowan Old Style", "Times New Roman", serif;
 }
 
 /* ——— Clay Appearance (#141418 chrome · #111016 stage · #0e0d12 sidebars · #1a1921 cards · #d11641 accent) ——— */

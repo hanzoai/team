@@ -7,7 +7,7 @@
  */
 import { hasAccount, NOT_A_MEMBER } from '~/workspace/mappers.ts'
 import { Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
-import { ArrowUp, Check, MessagesSquare, X } from '@hanzogui/lucide-icons-2'
+import { ArrowUp, Check, Columns2, MessagesSquare, Sparkles, X } from '@hanzogui/lucide-icons-2'
 import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 
@@ -18,11 +18,13 @@ import {
   closeThreadPane,
   openDmWithMember,
   sendThreadReply,
+  sendWorkspaceMessage,
   toggleRosterPane,
+  toggleSplitAgentPane,
   useWorkspace,
   type RosterMember,
 } from '~/workspace/store.ts'
-import { ASIDE } from './measure.ts'
+import { ASIDE, PANE_ROUND } from './measure.ts'
 import { press } from './press.ts'
 import { MemberPortrait } from './UnifiedSidebar.tsx'
 
@@ -52,19 +54,318 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
   const [searchParams, setSearchParams] = useSearchParams()
   const focusReply = searchParams.get('thread') ? searchParams.get('msg') : null
   const navigate = useNavigate()
-  const { rightPaneMode, activeThread, channels, messages, roster, currentUser, hydrating } = useWorkspace()
+  const { rightPaneMode, activeThread, channels, messages, roster, attention, currentUser, hydrating } = useWorkspace()
   const [replyText, setReplyText] = useState('')
   const [alsoToChannel, setAlsoToChannel] = useState(false)
   const [sending, setSending] = useState(false)
+  const [splitPrompt, setSplitPrompt] = useState('')
+  const [splitStatus, setSplitStatus] = useState<string | null>(null)
+  const [splitTab, setSplitTab] = useState<'agent' | 'inbox'>('agent')
 
   const onHome = pathname === '/home'
   const onOffice = pathname === '/office'
 
   if (onOffice) return null
-  if (!onHome && rightPaneMode === 'closed') return null
+  if (rightPaneMode === 'closed') return null
 
-  const showThread = !onHome && rightPaneMode === 'thread' && activeThread !== null
-  if (full && !showThread) return null
+  const showThread = rightPaneMode === 'thread' && activeThread !== null
+  const showSplit = rightPaneMode === 'split'
+  if (full && !showThread && !showSplit) return null
+
+  // MODE 3: Split Agent Co-Pilot Pane (side-by-side multitasking)
+  if (showSplit) {
+    const bots = roster.filter((m) => m.bot)
+    const primaryChannel =
+      channels.find((c) => c.kind === 'channel' && c.name.toLowerCase() === 'engineering') ??
+      channels.find((c) => c.kind === 'channel') ??
+      channels[0] ??
+      null
+    const recentAgentMsgs = messages
+      .filter((m) => !primaryChannel || m.roomId === primaryChannel.id)
+      .slice(-6)
+
+    const sendSplit = async () => {
+      const clean = splitPrompt.trim()
+      if (!clean || !primaryChannel || sending) return
+      setSending(true)
+      setSplitStatus(null)
+      try {
+        const botHandle = bots[0]?.handle
+        const body = clean.startsWith('@') || !botHandle ? clean : `@${botHandle} ${clean}`
+        const ok = await sendWorkspaceMessage(primaryChannel.id, body)
+        if (ok) {
+          setSplitPrompt('')
+          setSplitStatus(`Dispatched to #${primaryChannel.name}`)
+        }
+      } finally {
+        setSending(false)
+      }
+    }
+
+    return (
+      <YStack
+        width={full ? '100%' : ASIDE}
+        shrink={0}
+        minH={0}
+        rounded={full ? 0 : PANE_ROUND}
+        borderWidth={1}
+        overflow="hidden"
+        style={{
+          backgroundColor: paint.aside,
+          borderColor: paint.paneEdge,
+          ...(full ? { position: 'absolute' as const, inset: 0, zIndex: 20 } : {}),
+        }}
+        data-testid="split-agent-pane"
+      >
+        <XStack
+          height={44}
+          px={14}
+          items="center"
+          justify="space-between"
+          borderBottomWidth={1}
+          style={{ borderBottomColor: paint.rule }}
+        >
+          <XStack items="center" gap={7}>
+            <Sparkles size={14} color={paint.ink} />
+            <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink }}>
+              {splitTab === 'agent' ? 'Agent Co-Pilot' : 'Split Inbox'}
+            </SizableText>
+          </XStack>
+          <XStack items="center" gap={3}>
+            <XStack
+              {...press(() => setSplitTab('agent'), 'Split Agent Co-Pilot')}
+              height={24}
+              px={7}
+              rounded={6}
+              items="center"
+              style={{ backgroundColor: splitTab === 'agent' ? paint.rowActive : 'transparent' }}
+              hoverStyle={{ background: paint.hover }}
+            >
+              <SizableText fontSize={11} style={{ color: splitTab === 'agent' ? paint.ink : paint.mute }}>
+                Agent
+              </SizableText>
+            </XStack>
+            <XStack
+              {...press(() => setSplitTab('inbox'), 'Split Inbox')}
+              height={24}
+              px={7}
+              rounded={6}
+              items="center"
+              style={{ backgroundColor: splitTab === 'inbox' ? paint.rowActive : 'transparent' }}
+              hoverStyle={{ background: paint.hover }}
+            >
+              <SizableText fontSize={11} style={{ color: splitTab === 'inbox' ? paint.ink : paint.mute }}>
+                {attention.filter((a) => !a.archived && !a.read).length > 0
+                  ? `Inbox (${attention.filter((a) => !a.archived && !a.read).length})`
+                  : 'Inbox'}
+              </SizableText>
+            </XStack>
+            <XStack
+              {...press(toggleRosterPane, 'Switch to Roster')}
+              height={24}
+              px={7}
+              rounded={6}
+              items="center"
+              hoverStyle={{ background: paint.hover }}
+            >
+              <SizableText fontSize={11} style={{ color: paint.mute }}>
+                Roster
+              </SizableText>
+            </XStack>
+            <XStack
+              {...press(toggleSplitAgentPane, 'Close split pane')}
+              width={24}
+              height={24}
+              rounded={6}
+              items="center"
+              justify="center"
+              hoverStyle={{ background: paint.hover }}
+            >
+              <X size={13} color={paint.dim} />
+            </XStack>
+          </XStack>
+        </XStack>
+
+        {splitTab === 'inbox' ? (
+          <ScrollArea flex={1} minH={0}>
+            <YStack p={14} gap={10}>
+              <SizableText fontSize={11} fontWeight="600" style={{ color: paint.dim }}>
+                {`WORKSPACE INBOX (${attention.filter((a) => !a.archived).length})`}
+              </SizableText>
+              {attention.filter((a) => !a.archived).length === 0 ? (
+                <SizableText fontSize={12} style={{ color: paint.dim }}>
+                  All caught up — no pending notifications.
+                </SizableText>
+              ) : (
+                attention
+                  .filter((a) => !a.archived)
+                  .slice(0, 8)
+                  .map((item) => (
+                    <YStack
+                      key={item.id}
+                      {...press(() => navigate(item.targetPath || '/inbox'), item.title)}
+                      p={10}
+                      rounded={10}
+                      borderWidth={1}
+                      gap={4}
+                      style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                      hoverStyle={{ background: paint.rowHover }}
+                    >
+                      <XStack items="center" justify="space-between">
+                        <SizableText fontSize={11.5} fontWeight="600" style={{ color: paint.ink }}>
+                          {item.agentHandle || item.badgeText || item.space}
+                        </SizableText>
+                        <SizableText fontSize={10.5} style={{ color: item.read ? paint.dim : paint.speaking }}>
+                          {item.read ? 'Read' : 'New'}
+                        </SizableText>
+                      </XStack>
+                      <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.ink }}>
+                        {item.title}
+                      </SizableText>
+                      {item.subtitle ? (
+                        <SizableText fontSize={12} lineHeight={17} style={{ color: paint.mute }} numberOfLines={2}>
+                          {item.subtitle}
+                        </SizableText>
+                      ) : null}
+                    </YStack>
+                  ))
+              )}
+              <XStack
+                {...press(() => navigate('/inbox'), 'Open full Inbox')}
+                px={10}
+                py={7}
+                rounded={8}
+                borderWidth={1}
+                items="center"
+                justify="center"
+                style={{ borderColor: paint.border }}
+                hoverStyle={{ background: paint.hover }}
+              >
+                <SizableText fontSize={12} style={{ color: paint.ink }}>
+                  Open full Inbox →
+                </SizableText>
+              </XStack>
+            </YStack>
+          </ScrollArea>
+        ) : (
+        <ScrollArea flex={1} minH={0}>
+          <YStack p={14} gap={12}>
+            <XStack flexWrap="wrap" gap={6}>
+              {bots.map((b) => (
+                <XStack
+                  key={b.id}
+                  {...press(() => setSplitPrompt((p) => (p.includes(`@${b.handle}`) ? p : `@${b.handle} ${p}`)), `Mention @${b.handle}`)}
+                  px={8}
+                  py={4}
+                  rounded={round.pill}
+                  borderWidth={1}
+                  items="center"
+                  gap={5}
+                  style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                  hoverStyle={{ background: paint.hover }}
+                >
+                  <YStack width={6} height={6} rounded={round.pill} style={{ backgroundColor: paint.speaking }} />
+                  <SizableText fontSize={11.5} fontWeight="500" style={{ color: paint.ink }}>
+                    {`@${b.handle}`}
+                  </SizableText>
+                </XStack>
+              ))}
+            </XStack>
+
+            {recentAgentMsgs.length === 0 ? (
+              <YStack py={24} gap={6}>
+                <XStack items="center" gap={6}>
+                  <Columns2 size={14} color={paint.dim} />
+                  <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.mute }}>
+                    Work side-by-side with your agents
+                  </SizableText>
+                </XStack>
+                <SizableText fontSize={12} style={{ color: paint.dim }}>
+                  Ask a specialist to summarize this view, draft a doc, triage tasks, or run a code task without leaving your screen.
+                </SizableText>
+              </YStack>
+            ) : (
+              recentAgentMsgs.map((m) => {
+                const author = resolveAuthor(roster, m.authorId)
+                return (
+                  <YStack
+                    key={m.id}
+                    p={10}
+                    rounded={10}
+                    borderWidth={1}
+                    gap={4}
+                    style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                  >
+                    <XStack items="center" justify="space-between">
+                      <SizableText fontSize={11.5} fontWeight="600" style={{ color: paint.ink }}>
+                        {author.bot ? `@${author.handle}` : author.name}
+                      </SizableText>
+                      <SizableText fontSize={10.5} style={{ color: paint.dim }}>
+                        {m.at}
+                      </SizableText>
+                    </XStack>
+                    <SizableText fontSize={12.5} lineHeight={18} style={{ color: paint.mute }}>
+                      {decodeMentionsForDisplay(m.body, roster)}
+                    </SizableText>
+                  </YStack>
+                )
+              })
+            )}
+            {splitStatus ? (
+              <SizableText fontSize={11.5} style={{ color: paint.speaking }}>
+                {splitStatus}
+              </SizableText>
+            ) : null}
+          </YStack>
+        </ScrollArea>
+        )}
+
+        <YStack p={10} borderTopWidth={1} style={{ borderTopColor: paint.rule }}>
+          <XStack
+            px={10}
+            py={7}
+            rounded={10}
+            borderWidth={1}
+            items="center"
+            gap={6}
+            style={{ backgroundColor: paint.composer, borderColor: paint.composerRule }}
+          >
+            <Input
+              flex={1}
+              unstyled
+              height={24}
+              borderWidth={0}
+              bg="transparent"
+              fontSize={12.5}
+              color={paint.ink}
+              placeholder="Ask @dev, draft a doc, or create a task…"
+              value={splitPrompt}
+              onChangeText={setSplitPrompt}
+              onKeyDown={(e: { key?: string; preventDefault?: () => void }) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault?.()
+                  void sendSplit()
+                }
+              }}
+              data-testid="split-agent-input"
+            />
+            <YStack
+              {...press(() => void sendSplit(), 'Send to agent')}
+              width={24}
+              height={24}
+              rounded={12}
+              items="center"
+              justify="center"
+              opacity={sending || !splitPrompt.trim() ? 0.5 : 1}
+              style={{ backgroundColor: paint.composerAccent }}
+            >
+              <ArrowUp size={13} color={paint.composerAccentInk} />
+            </YStack>
+          </XStack>
+        </YStack>
+      </YStack>
+    )
+  }
   const parentMsg = showThread
     ? messages.find((m) => m.id === activeThread.messageId) ?? null
     : null
@@ -106,10 +407,12 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
         width={full ? '100%' : ASIDE}
         shrink={0}
         minH={0}
-        borderLeftWidth={1}
+        rounded={full ? 0 : PANE_ROUND}
+        borderWidth={1}
+        overflow="hidden"
         style={{
           backgroundColor: paint.aside,
-          borderLeftColor: paint.sidebarRule,
+          borderColor: paint.paneEdge,
           ...(full ? { position: 'absolute' as const, inset: 0, zIndex: 20 } : {}),
         }}
         data-testid="mattermost-thread-rhs"
@@ -325,8 +628,10 @@ export function RightPane({ full = false }: { full?: boolean } = {}) {
       width={ASIDE}
       shrink={0}
       minH={0}
-      borderLeftWidth={1}
-      style={{ backgroundColor: paint.aside, borderLeftColor: paint.sidebarRule }}
+      rounded={PANE_ROUND}
+      borderWidth={1}
+      overflow="hidden"
+      style={{ backgroundColor: paint.aside, borderColor: paint.paneEdge }}
       data-testid="workforce-roster-rhs"
     >
       {onHome ? (

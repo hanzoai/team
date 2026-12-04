@@ -1,15 +1,19 @@
 /**
- * Core top-level workspace surfaces in Hanzo Team v1.1.0.
+ * Core top-level workspace surfaces in Hanzo Team — unified obsidian rail.
  */
 import {
   Bot,
   Brain,
   Briefcase,
-  Building2,
+  Calendar,
+  Database,
   Home,
   Inbox,
   Layers,
+  Mail,
   MessagesSquare,
+  Phone,
+  Sparkles,
   SquareCheck,
   Users,
 } from '@hanzogui/lucide-icons-2'
@@ -26,15 +30,18 @@ export type Surface = {
 export const SURFACES: readonly Surface[] = [
   { id: 'home', label: 'Home', icon: Home, path: '/home' },
   { id: 'inbox', label: 'Inbox', icon: Inbox, path: '/inbox' },
-  { id: 'threads', label: 'Threads', icon: MessagesSquare, path: '/threads' },
-  { id: 'office', label: 'Office', icon: Building2, path: '/office' },
-  { id: 'people', label: 'People', icon: Users, path: '/people' },
-  { id: 'chat', label: 'Channels', icon: MessagesSquare, path: '/chat' },
-  { id: 'tracker', label: 'Work', icon: SquareCheck, path: '/issues' },
-  { id: 'spaces', label: 'Spaces', icon: Layers, path: '/spaces' },
-  { id: 'memory', label: 'Memory', icon: Brain, path: '/memory' },
-  { id: 'bots', label: 'Bots on hanzo.bot', icon: Bot, path: '/bots' },
+  { id: 'mail', label: 'Mail', icon: Mail, path: '/mail' },
+  { id: 'chat', label: 'Chat', icon: MessagesSquare, path: '/chat' },
+  { id: 'tracker', label: 'Tasks', icon: SquareCheck, path: '/issues' },
+  { id: 'spaces', label: 'Docs', icon: Layers, path: '/spaces' },
+  { id: 'databases', label: 'Databases', icon: Database, path: '/databases' },
+  { id: 'calendar', label: 'Calendar', icon: Calendar, path: '/calendar' },
+  { id: 'agents', label: 'Agents & Routines', icon: Sparkles, path: '/agents' },
+  { id: 'calls', label: 'Calls & HQ', icon: Phone, path: '/calls' },
   { id: 'crm', label: 'CRM', icon: Briefcase, path: '/crm' },
+  { id: 'memory', label: 'Memory', icon: Brain, path: '/memory' },
+  { id: 'people', label: 'People', icon: Users, path: '/people' },
+  { id: 'bots', label: 'Bots', icon: Bot, path: '/bots' },
 ]
 
 export const surfaceAt = (pathname: string): Surface | undefined =>
@@ -43,6 +50,10 @@ export const surfaceAt = (pathname: string): Surface | undefined =>
       pathname === s.path ||
       pathname.startsWith(`${s.path}/`) ||
       (s.id === 'home' && (pathname === '/overview' || pathname.startsWith('/overview/'))) ||
+      (s.id === 'chat' && (pathname === '/threads' || pathname.startsWith('/threads/'))) ||
+      (s.id === 'calls' && (pathname === '/office' || pathname.startsWith('/office/'))) ||
+      (s.id === 'spaces' && (pathname === '/canvas' || pathname.startsWith('/canvas/') || pathname === '/studio' || pathname.startsWith('/studio/'))) ||
+      (s.id === 'calendar' && (pathname === '/cal' || pathname.startsWith('/cal/'))) ||
       (s.id === 'tracker' &&
         (pathname === '/mine' ||
           pathname.startsWith('/mine/') ||

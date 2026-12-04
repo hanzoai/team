@@ -7,13 +7,15 @@
  */
 import { Popover } from '@hanzo/gui'
 import { ScrollArea, SizableText, Textarea, XStack, YStack } from '@hanzo/ui'
-import { ArrowUp, AtSign, Bot, ChevronRight, Plus, User } from '@hanzogui/lucide-icons-2'
+import { ArrowUp, AtSign, Bot, ChevronRight, Code2, MessageSquare, PanelRight, Plus, Sparkles, User } from '@hanzogui/lucide-icons-2'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { retryBoard, useBoardView } from '~/handoff/store.ts'
 import { buildHomeSummary } from '~/home/summary.ts'
 import { PendingApprovals, Quiet, Refused, usePendingCount } from '~/inbox/Pending.tsx'
+import { openCreateModal } from '~/shell/CreateModal.tsx'
+import { HanzoLogoMark } from '~/shell/Rail.tsx'
 import { press } from '~/shell/press.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
@@ -23,22 +25,17 @@ import {
   refreshInboxFromBackend,
   sendWorkspaceMessage,
   setComposerModel,
+  toggleSplitAgentPane,
   useWorkspace,
   type ComposerModel,
 } from '~/workspace/store.ts'
 
 const MODELS: readonly ComposerModel[] = ['enso', 'zen6-coder', 'zen6-ultra']
-
-function greetingByHour(): string {
-  const h = new Date().getHours()
-  if (h < 12) return 'Good morning'
-  if (h < 18) return 'Good afternoon'
-  return 'Good evening'
-}
+type ComposerMode = 'auto' | 'chat' | 'code'
 
 export function HomeWorkspace() {
   const navigate = useNavigate()
-  const { attention, inboxUnread, inboxError, composerModel, roster, channels, currentUser, hydrating } = useWorkspace()
+  const { attention, inboxUnread, inboxError, composerModel, roster, channels, hydrating } = useWorkspace()
   const { settings, chat } = useTeamSettings()
   const effortLabel =
     settings.effortDisplay === 'bars'
@@ -49,17 +46,16 @@ export function HomeWorkspace() {
           : '▮▮▯'
       : 'Auto'
   const [prompt, setPrompt] = useState('')
+  const [composerMode, setComposerMode] = useState<ComposerMode>('auto')
   const [dispatchedNote, setDispatchedNote] = useState<{ text: string; channelId: string; channelName: string } | null>(null)
   const [modelOpen, setModelOpen] = useState(false)
+  const [showActivity, setShowActivity] = useState(false)
 
   const primaryChannel =
     channels.find((c) => c.kind === 'channel' && c.name.toLowerCase() === 'general') ??
     channels.find((c) => c.kind === 'channel') ??
     channels[0] ??
     null
-  const publicChannelCount = channels.filter((c) => c.kind === 'channel').length
-  const activeBotsCount = roster.filter((r) => r.bot).length
-  const firstName = currentUser?.name?.split(/\s+/)[0] || ''
 
   const submitObjective = async () => {
     const clean = prompt.trim()
@@ -77,129 +73,262 @@ export function HomeWorkspace() {
 
   return (
     <YStack flex={1} minW={0} minH={0} style={{ backgroundColor: paint.panel }} data-testid="home-v88-workspace">
+      {/* Single hanzo.app-identical top-right PanelRight toggle */}
       <XStack
-        height={44}
-        px={22}
+        height={40}
+        px={12}
         items="center"
-        borderBottomWidth={1}
-        style={{ borderBottomColor: paint.rule }}
+        justify="flex-end"
+        gap={4}
       >
-        <SizableText fontSize={13.5} fontWeight="500" style={{ color: paint.mute }}>
-          Home
-        </SizableText>
+        <XStack
+          {...press(() => toggleSplitAgentPane(), 'Toggle right panel (⌘\\)')}
+          width={30}
+          height={30}
+          rounded={8}
+          items="center"
+          justify="center"
+          hoverStyle={{ background: paint.hover }}
+          focusVisibleStyle={ring}
+          data-slot="right-surface-toggle"
+          data-testid="home-right-panel-toggle"
+        >
+          <PanelRight size={16} strokeWidth={1.85} color={paint.mute} />
+        </XStack>
       </XStack>
 
       <ScrollArea flex={1} minH={0}>
         <YStack
           width="100%"
-          maxW={680}
-          px={32}
-          pt={30}
-          pb={28}
-          gap={26}
+          maxW={700}
+          minH="calc(100vh - 140px)"
+          px={28}
+          py={40}
+          gap={24}
+          justify={showActivity ? 'flex-start' : 'center'}
           style={{ marginInline: 'auto' }}
         >
-          {/* Real Greeting */}
-          <YStack gap={4}>
-            <SizableText
-              fontSize={28}
-              lineHeight={34}
-              fontWeight="600"
-              style={{ color: paint.ink, letterSpacing: -0.5 }}
-            >
-              {firstName ? `${greetingByHour()}, ${firstName}.` : `${greetingByHour()}.`}
-            </SizableText>
-            <SizableText fontSize={13.5} style={{ color: paint.dim }}>
-              {hydrating
-                ? 'Syncing live workspace activity…'
-                : `${publicChannelCount} ${publicChannelCount === 1 ? 'channel' : 'channels'} · ${activeBotsCount} ${activeBotsCount === 1 ? 'bot' : 'bots'} ready`}
-            </SizableText>
-          </YStack>
-
-          {/* 3 Real Metric Tiles */}
-          <XStack gap={8} $md={{ gap: 12 }}>
-            <MetricTile
-              count={hydrating ? '' : String(publicChannelCount)}
-              label="Channels"
-              onPress={() => navigate(primaryChannel ? `/chat/${primaryChannel.id}` : '/chat')}
-            />
-            <MetricTile
-              count={hydrating ? '' : String(activeBotsCount)}
-              label="Active bots"
-              short="Bots"
-              onPress={() => navigate('/office')}
-            />
-            <MetricTile
-              count={inboxError || hydrating ? '' : String(inboxUnread)}
-              label="Unread inbox"
-              short="Unread"
-              onPress={() => navigate('/inbox')}
-            />
-          </XStack>
-
-          <Decisions />
-
-          <Owners />
-
-          {/* Recent changes: the inbox's notifications, each opening where it happened */}
-          <YStack gap={8}>
-            <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }} pb={4}>
-              Recent changes
-            </SizableText>
-
-            {inboxError ? (
-              <Refused testId="home-recent-error" what="Couldn't load recent changes" why={inboxError} onRetry={() => void refreshInboxFromBackend()} />
-            ) : attention.length === 0 ? (
-              <Quiet>{hydrating ? 'Loading inbox notifications…' : 'All caught up — no unread mentions or notifications.'}</Quiet>
-            ) : (
-              <YStack>
-                {attention.slice(0, 6).map((item, idx) => (
-                  <XStack
-                    key={item.id}
-                    {...press(() => {
-                      if (!item.read) void markAttentionRead(item.id)
-                      navigate(item.targetPath)
-                    }, item.title)}
-                    py={13}
-                    px={6}
-                    items="center"
-                    justify="space-between"
-                    gap={14}
-                    borderBottomWidth={idx < Math.min(attention.length, 6) - 1 ? 1 : 0}
-                    style={{ borderBottomColor: paint.rule }}
-                    hoverStyle={{ background: paint.rowHover }}
-                    focusVisibleStyle={ring}
-                    data-testid={`home-attention-${item.id}`}
-                  >
-                    <XStack items="center" gap={13} flex={1} minW={0}>
-                      <YStack
-                        width={34}
-                        height={34}
-                        rounded={round.pill}
-                        borderWidth={1}
-                        items="center"
-                        justify="center"
-                        shrink={0}
-                        style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
-                      >
-                        <SizableText fontSize={10} fontWeight="700" style={{ color: paint.mute, letterSpacing: 0.4 }}>
-                          {item.badgeText}
-                        </SizableText>
-                      </YStack>
-                      <YStack flex={1} minW={0} gap={2}>
-                        <SizableText fontSize={13.5} fontWeight={item.read ? '400' : '600'} style={{ color: paint.ink }} numberOfLines={1}>
-                          {item.title}
-                        </SizableText>
-                        <SizableText fontSize={12} style={{ color: paint.dim }} numberOfLines={1}>
-                          {item.subtitle}
-                        </SizableText>
-                      </YStack>
-                    </XStack>
-                    <ChevronRight size={15} color={paint.dim} />
-                  </XStack>
-                ))}
+          {/* Centered Editorial Hero + Hanzo Omnicomposer */}
+          <YStack items="center" gap={22} width="100%">
+            <XStack items="center" gap={12}>
+              <YStack style={{ color: paint.ink }}>
+                <HanzoLogoMark size={24} />
               </YStack>
-            )}
+              <SizableText
+                fontSize={28}
+                lineHeight={34}
+                fontWeight="600"
+                style={{ color: paint.ink, letterSpacing: -0.5 }}
+              >
+                What should we work on?
+              </SizableText>
+            </XStack>
+
+            {/* Centered Omnicomposer */}
+            <YStack width="100%" maxW={640} gap={8}>
+              <YStack
+                px={16}
+                pt={14}
+                pb={12}
+                gap={16}
+                rounded={16}
+                borderWidth={1}
+                style={{ backgroundColor: paint.composer, borderColor: paint.composerRule }}
+                data-testid="home-accomplish-composer"
+              >
+                <Textarea
+                  unstyled
+                  rows={2}
+                  minH={42}
+                  maxH={120}
+                  borderWidth={0}
+                  bg="transparent"
+                  fontSize={14}
+                  color={paint.ink}
+                  placeholder="Type @ to mention bots, people, or channels, / for skills…"
+                  value={prompt}
+                  onChangeText={setPrompt}
+                  onKeyDown={(e: { nativeEvent?: { key?: string; metaKey?: boolean; ctrlKey?: boolean }; key?: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; preventDefault?: () => void }) => {
+                    const k = e.nativeEvent?.key ?? e.key
+                    const mod = Boolean(e.metaKey || e.ctrlKey || e.nativeEvent?.metaKey || e.nativeEvent?.ctrlKey)
+                    if (k === 'Enter' && (settings.enterToSend === 'mod-enter' ? mod : !e.shiftKey)) {
+                      e.preventDefault?.()
+                      void submitObjective()
+                    }
+                  }}
+                />
+
+                <XStack items="center" justify="space-between">
+                  <XStack items="center" gap={6}>
+                    <XStack
+                      {...press(() => openCreateModal(), 'Create new document, design, sheet, or file')}
+                      width={28}
+                      height={28}
+                      rounded={round.pill}
+                      items="center"
+                      justify="center"
+                      hoverStyle={{ background: paint.hover }}
+                    >
+                      <Plus size={15} color={paint.mute} />
+                    </XStack>
+                    <XStack
+                      {...press(() => {
+                        const nextBot = roster.find((r) => r.bot)?.handle
+                        if (nextBot) {
+                          setPrompt((p) => `${p}${p && !p.endsWith(' ') ? ' ' : ''}@${nextBot} `)
+                        }
+                      }, 'Mention specialist')}
+                      width={28}
+                      height={28}
+                      rounded={round.pill}
+                      items="center"
+                      justify="center"
+                      hoverStyle={{ background: paint.hover }}
+                    >
+                      <AtSign size={15} color={paint.mute} />
+                    </XStack>
+                  </XStack>
+
+                  <XStack items="center" gap={10}>
+                    <Popover open={modelOpen} onOpenChange={setModelOpen} placement="top-end" allowFlip stayInFrame>
+                      <Popover.Trigger asChild>
+                        <XStack
+                          {...press(() => setModelOpen((v) => !v), 'Choose model')}
+                          height={28}
+                          px={12}
+                          rounded={round.pill}
+                          borderWidth={1}
+                          items="center"
+                          justify="center"
+                          style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                          hoverStyle={{ background: paint.hover }}
+                        >
+                          <SizableText fontSize={12} fontWeight="500" style={{ color: paint.mute }}>
+                            {composerModel}
+                          </SizableText>
+                        </XStack>
+                      </Popover.Trigger>
+                      <Popover.Content
+                        role="menu"
+                        borderWidth={1}
+                        rounded={10}
+                        p={6}
+                        width={176}
+                        style={{ backgroundColor: paint.card, borderColor: paint.border, zIndex: 100000 }}
+                      >
+                        <YStack gap={2}>
+                          {MODELS.map((m) => (
+                            <XStack
+                              key={m}
+                              {...press(() => {
+                                setComposerModel(m)
+                                setModelOpen(false)
+                              }, m)}
+                              px={8}
+                              py={5}
+                              rounded={6}
+                              hoverStyle={{ background: paint.hover }}
+                            >
+                              <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
+                                {m}
+                              </SizableText>
+                            </XStack>
+                          ))}
+                        </YStack>
+                      </Popover.Content>
+                    </Popover>
+
+                    <SizableText
+                      fontSize={11.5}
+                      style={{
+                        color: paint.dim,
+                        fontFamily: settings.effortDisplay === 'bars' ? 'var(--font-mono)' : 'var(--font-sans)',
+                      }}
+                    >
+                      {effortLabel}
+                    </SizableText>
+
+                    <YStack
+                      {...press(() => void submitObjective(), 'Submit')}
+                      width={30}
+                      height={30}
+                      rounded={15}
+                      items="center"
+                      justify="center"
+                      opacity={primaryChannel && prompt.trim() ? 1 : 0.55}
+                      style={{ backgroundColor: paint.composerAccent }}
+                      focusVisibleStyle={ring}
+                    >
+                      <ArrowUp size={15} color={paint.composerAccentInk} />
+                    </YStack>
+                  </XStack>
+                </XStack>
+              </YStack>
+
+              {/* Mode Switch Strip (Auto · Chat · Code) */}
+              <XStack items="center" justify="space-between" flexWrap="wrap" gap={8} px={4}>
+                <XStack
+                  p={3}
+                  gap={2}
+                  rounded={round.pill}
+                  borderWidth={1}
+                  style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                >
+                  {(
+                    [
+                      { id: 'auto' as const, label: 'Auto', icon: Sparkles, model: 'enso' as const },
+                      { id: 'chat' as const, label: 'Chat', icon: MessageSquare, model: 'zen6-ultra' as const },
+                      { id: 'code' as const, label: 'Code', icon: Code2, model: 'zen6-coder' as const },
+                    ] as const
+                  ).map((mode) => {
+                    const ModeIcon = mode.icon
+                    const active = composerMode === mode.id
+                    return (
+                      <XStack
+                        key={mode.id}
+                        {...press(() => {
+                          setComposerMode(mode.id)
+                          setComposerModel(mode.model)
+                        }, `${mode.label} mode`)}
+                        height={28}
+                        px={12}
+                        gap={5}
+                        rounded={round.pill}
+                        items="center"
+                        style={{ backgroundColor: active ? paint.elevated : 'transparent' }}
+                        hoverStyle={active ? undefined : { background: paint.rowHover }}
+                      >
+                        <ModeIcon size={13} color={active ? paint.ink : paint.dim} />
+                        <SizableText fontSize={12} fontWeight={active ? '600' : '400'} style={{ color: active ? paint.ink : paint.mute }}>
+                          {mode.label}
+                        </SizableText>
+                      </XStack>
+                    )
+                  })}
+                </XStack>
+
+                <XStack gap={6}>
+                  <XStack
+                    {...press(() => setShowActivity((v) => !v), 'Toggle activity & approvals')}
+                    height={28}
+                    px={10}
+                    rounded={round.pill}
+                    borderWidth={1}
+                    items="center"
+                    style={{
+                      backgroundColor: showActivity ? paint.rowActive : 'transparent',
+                      borderColor: paint.border,
+                    }}
+                    hoverStyle={{ background: paint.hover }}
+                    data-testid="home-activity-toggle"
+                  >
+                    <SizableText fontSize={11.5} style={{ color: showActivity ? paint.ink : paint.mute }}>
+                      {showActivity ? 'Hide activity' : inboxUnread > 0 ? `Activity (${inboxUnread})` : 'Activity'}
+                    </SizableText>
+                  </XStack>
+                </XStack>
+              </XStack>
+            </YStack>
           </YStack>
 
           {dispatchedNote ? (
@@ -223,195 +352,77 @@ export function HomeWorkspace() {
             </XStack>
           ) : null}
 
-          {/* Unified Quick Dispatch Composer */}
-          <YStack
-            mt={8}
-            px={16}
-            pt={14}
-            pb={12}
-            gap={18}
-            rounded={16}
-            borderWidth={1}
-            style={{ backgroundColor: paint.composer, borderColor: paint.composerRule }}
-            data-testid="home-accomplish-composer"
-          >
-            <Textarea
-              unstyled
-              rows={1}
-              minH={26}
-              maxH={96}
-              borderWidth={0}
-              bg="transparent"
-              fontSize={13.5}
-              color={paint.ink}
-              placeholder={
-                primaryChannel
-                  ? `Message #${primaryChannel.name} or @mention a workspace bot…`
-                  : 'Create a channel first to dispatch messages…'
-              }
-              value={prompt}
-              onChangeText={setPrompt}
-              onKeyDown={(e: { nativeEvent?: { key?: string; metaKey?: boolean; ctrlKey?: boolean }; key?: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; preventDefault?: () => void }) => {
-                const k = e.nativeEvent?.key ?? e.key
-                const mod = Boolean(e.metaKey || e.ctrlKey || e.nativeEvent?.metaKey || e.nativeEvent?.ctrlKey)
-                if (k === 'Enter' && (settings.enterToSend === 'mod-enter' ? mod : !e.shiftKey)) {
-                  e.preventDefault?.()
-                  void submitObjective()
-                }
-              }}
-            />
+          {/* On-demand Live Approvals & Open Work drawer */}
+          {showActivity ? (
+            <YStack pt={16} gap={24} borderTopWidth={1} style={{ borderTopColor: paint.rule }}>
+            <Decisions />
+            <Owners />
 
-            <XStack items="center" justify="space-between">
-              <XStack items="center" gap={10}>
-                <XStack
-                  {...press(() => {
-                    const botHandle = roster.find((r) => r.bot)?.handle
-                    setPrompt((p) => `${p}${p ? '\n' : ''}- [ ] ${botHandle ? `@${botHandle} ` : ''}`)
-                  }, 'Add executable task')}
-                  width={26}
-                  height={26}
-                  rounded={13}
-                  items="center"
-                  justify="center"
-                  hoverStyle={{ background: paint.hover }}
-                >
-                  <Plus size={15} color={paint.mute} />
-                </XStack>
-                <XStack
-                  {...press(() => {
-                    const nextBot = roster.find((r) => r.bot)?.handle
-                    if (nextBot) {
-                      setPrompt((p) => `${p}${p && !p.endsWith(' ') ? ' ' : ''}@${nextBot} `)
-                    }
-                  }, 'Mention specialist')}
-                  width={26}
-                  height={26}
-                  rounded={13}
-                  items="center"
-                  justify="center"
-                  hoverStyle={{ background: paint.hover }}
-                >
-                  <AtSign size={15} color={paint.mute} />
-                </XStack>
-              </XStack>
+            {/* Recent changes: the inbox's notifications, each opening where it happened */}
+            <YStack gap={8}>
+              <SizableText fontSize={13.5} fontWeight="600" style={{ color: paint.ink }} pb={4}>
+                Recent activity
+              </SizableText>
 
-              <XStack items="center" gap={12}>
-                <Popover open={modelOpen} onOpenChange={setModelOpen} placement="top-end" allowFlip stayInFrame>
-                  <Popover.Trigger asChild>
+              {inboxError ? (
+                <Refused testId="home-recent-error" what="Couldn't load recent changes" why={inboxError} onRetry={() => void refreshInboxFromBackend()} />
+              ) : attention.length === 0 ? (
+                <Quiet>{hydrating ? 'Loading inbox notifications…' : 'All caught up — no unread mentions or notifications.'}</Quiet>
+              ) : (
+                <YStack>
+                  {attention.slice(0, 6).map((item, idx) => (
                     <XStack
-                      {...press(() => setModelOpen((v) => !v), 'Choose model')}
-                      height={28}
-                      px={14}
-                      rounded={14}
-                      borderWidth={1}
+                      key={item.id}
+                      {...press(() => {
+                        if (!item.read) void markAttentionRead(item.id)
+                        navigate(item.targetPath)
+                      }, item.title)}
+                      py={11}
+                      px={8}
+                      rounded={8}
                       items="center"
-                      justify="center"
-                      style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
-                      hoverStyle={{ background: paint.hover }}
+                      justify="space-between"
+                      gap={14}
+                      borderBottomWidth={idx < Math.min(attention.length, 6) - 1 ? 1 : 0}
+                      style={{ borderBottomColor: paint.rule }}
+                      hoverStyle={{ background: paint.rowHover }}
+                      focusVisibleStyle={ring}
+                      data-testid={`home-attention-${item.id}`}
                     >
-                      <SizableText fontSize={12} fontWeight="500" style={{ color: paint.mute }}>
-                        {composerModel}
-                      </SizableText>
-                    </XStack>
-                  </Popover.Trigger>
-                  <Popover.Content
-                    role="menu"
-                    borderWidth={1}
-                    rounded={10}
-                    p={6}
-                    width={176}
-                    style={{ backgroundColor: paint.sidebar, borderColor: paint.paneEdge, zIndex: 100000 }}
-                  >
-                    <YStack gap={2}>
-                      {MODELS.map((m) => (
-                        <XStack
-                          key={m}
-                          {...press(() => {
-                            setComposerModel(m)
-                            setModelOpen(false)
-                          }, m)}
-                          px={8}
-                          py={5}
-                          rounded={6}
-                          hoverStyle={{ background: paint.hover }}
+                      <XStack items="center" gap={12} flex={1} minW={0}>
+                        <YStack
+                          width={30}
+                          height={30}
+                          rounded={round.pill}
+                          borderWidth={1}
+                          items="center"
+                          justify="center"
+                          shrink={0}
+                          style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
                         >
-                          <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ink }}>
-                            {m}
+                          <SizableText fontSize={10} fontWeight="700" style={{ color: paint.mute, letterSpacing: 0.4 }}>
+                            {item.badgeText}
                           </SizableText>
-                        </XStack>
-                      ))}
-                    </YStack>
-                  </Popover.Content>
-                </Popover>
-
-                <SizableText
-                  fontSize={12}
-                  style={{
-                    color: paint.dim,
-                    fontFamily: settings.effortDisplay === 'bars' ? 'var(--font-mono)' : 'var(--font-sans)',
-                  }}
-                >
-                  {effortLabel}
-                </SizableText>
-
-                <YStack
-                  {...press(() => void submitObjective(), 'Submit')}
-                  width={30}
-                  height={30}
-                  rounded={15}
-                  items="center"
-                  justify="center"
-                  opacity={primaryChannel && prompt.trim() ? 1 : 0.6}
-                  style={{ backgroundColor: paint.composerAccent }}
-                  focusVisibleStyle={ring}
-                >
-                  <ArrowUp size={16} color={paint.composerAccentInk} />
+                        </YStack>
+                        <YStack flex={1} minW={0} gap={2}>
+                          <SizableText fontSize={13} fontWeight={item.read ? '400' : '600'} style={{ color: paint.ink }} numberOfLines={1}>
+                            {item.title}
+                          </SizableText>
+                          <SizableText fontSize={12} style={{ color: paint.dim }} numberOfLines={1}>
+                            {item.subtitle}
+                          </SizableText>
+                        </YStack>
+                      </XStack>
+                      <ChevronRight size={14} color={paint.dim} />
+                    </XStack>
+                  ))}
                 </YStack>
-              </XStack>
-            </XStack>
+              )}
+            </YStack>
           </YStack>
+          ) : null}
         </YStack>
       </ScrollArea>
-    </YStack>
-  )
-}
-
-function MetricTile({
-  count,
-  label,
-  short = label,
-  onPress,
-}: {
-  count: string
-  label: string
-  /** The label at phone width, where three tiles share one row. */
-  short?: string
-  onPress: () => void
-}) {
-  return (
-    <YStack
-      {...press(onPress, `${count} ${label}`)}
-      flex={1}
-      minW={0}
-      px={12}
-      py={10}
-      gap={2}
-      $md={{ minW: 156, px: 20, py: 16, gap: 6 }}
-      rounded={14}
-      borderWidth={1}
-      style={{ backgroundColor: paint.card, borderColor: paint.border }}
-      hoverStyle={{ background: paint.elevated }}
-      focusVisibleStyle={ring}
-    >
-      <SizableText fontSize={18} lineHeight={24} $md={{ fontSize: 23, lineHeight: 30 }} fontWeight="600" style={{ color: paint.ink }}>
-        {count || '\u00a0'}
-      </SizableText>
-      <SizableText fontSize={11.5} numberOfLines={1} $md={{ display: 'none' }} style={{ color: paint.dim }}>
-        {short}
-      </SizableText>
-      <SizableText fontSize={12} numberOfLines={1} display="none" $md={{ display: 'flex' }} style={{ color: paint.dim }}>
-        {label}
-      </SizableText>
     </YStack>
   )
 }

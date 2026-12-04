@@ -65,7 +65,7 @@ import type {
 export { formatClock, mapChannelsToWorkspace, mapDtoToMessage, mapMembersToRoster } from './mappers.ts'
 
 export type AppearanceMode = 'zen' | 'clay' | 'light'
-export type RightPaneMode = 'roster' | 'thread' | 'closed'
+export type RightPaneMode = 'roster' | 'thread' | 'split' | 'closed'
 export type ComposerModel = 'enso' | 'enso-auto' | 'zen6-coder' | 'zen6-ultra'
 
 export interface ActiveThreadRef {
@@ -173,7 +173,7 @@ const createInitialSnapshot = (): WorkspaceSnapshot => {
     loadingRooms: {},
     loadedRooms: {},
     roomErrors: {},
-    rightPaneMode: prefs.rightPaneDefault === 'collapsed' ? 'closed' : 'roster',
+    rightPaneMode: prefs.rightPaneDefault === 'open' ? 'closed' : 'closed',
     activeThread: null,
     composerModel: prefs.defaultModel,
     appearanceMode: readInitialAppearance(),
@@ -605,11 +605,15 @@ export function openThreadPane(roomId: string, messageId: string): void {
 }
 
 export function closeThreadPane(): void {
-  emit({ ...state, rightPaneMode: 'roster' })
+  emit({ ...state, rightPaneMode: 'closed' })
 }
 
 export function toggleRosterPane(): void {
   emit({ ...state, rightPaneMode: state.rightPaneMode === 'roster' ? 'closed' : 'roster' })
+}
+
+export function toggleSplitAgentPane(): void {
+  emit({ ...state, rightPaneMode: state.rightPaneMode === 'split' ? 'closed' : 'split' })
 }
 
 export function toggleRightThreadPane(): void {

@@ -137,13 +137,13 @@ const Trail = ({ steps }: { steps: Step[] }) => (
           </SizableText>
         ) : null}
         {step.to ? (
-          <XStack asChild style={AXIS} rounded={round.field} focusVisibleStyle={ring}>
-            <Link to={step.to}>
+          <Link to={step.to} style={LINK}>
+            <XStack items="center" rounded={round.field} focusVisibleStyle={ring}>
               <SizableText fontSize={rung.small} color="$soft" numberOfLines={1} hoverStyle={{ color: '$ink' }}>
                 {step.label}
               </SizableText>
-            </Link>
-          </XStack>
+            </XStack>
+          </Link>
         ) : (
           <SizableText
             fontSize={rung.small}
@@ -159,23 +159,16 @@ const Trail = ({ steps }: { steps: Step[] }) => (
   </XStack>
 )
 
-/** `asChild` hands gui's styles to the element you wrote and not the frame's own
- *  defaults, and a stack's direction is one of those. Stated as a style, which
- *  is what reaches the rendered element. */
-const AXIS = { flexDirection: 'row', alignItems: 'center' } as const
+/** Keep native `<Link>` anchor semantics without leaking gui `onPress` via `asChild`. */
+const LINK = { display: 'inline-flex', alignItems: 'center', textDecoration: 'none' } as const
 
 /**
  * One view. The underline is the whole selected state — it is what the
  * reference draws and it is the one mark that survives the label going dim.
  */
 const Tab = ({ to, here, children }: { to: string; here: boolean; children: ReactNode }) => (
-  <YStack
-    asChild
-    style={{ alignItems: 'center' }}
-    rounded={round.field}
-    focusVisibleStyle={ring}
-  >
-    <Link to={to} aria-current={here ? 'page' : undefined}>
+  <Link to={to} aria-current={here ? 'page' : undefined} style={LINK}>
+    <YStack items="center" rounded={round.field} focusVisibleStyle={ring}>
       <XStack height={TABS - 4} px={6} items="center" gap={8}>
         {children}
       </XStack>
@@ -185,8 +178,8 @@ const Tab = ({ to, here, children }: { to: string; here: boolean; children: Reac
         rounded={round.pill}
         style={{ backgroundColor: here ? paint.accent : 'transparent' }}
       />
-    </Link>
-  </YStack>
+    </YStack>
+  </Link>
 )
 
 /**

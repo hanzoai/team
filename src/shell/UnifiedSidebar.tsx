@@ -8,26 +8,21 @@ import { hasAccount, NOT_A_MEMBER } from '~/workspace/mappers.ts'
 import { Popover, Separator } from '@hanzo/gui'
 import { Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import {
-  Brain,
-  Building2,
   Check,
   ChevronDown,
   Hash,
   Headphones,
   HeadphoneOff,
-  Home,
-  Inbox as InboxIcon,
-  Layers,
   Lock,
-  MessagesSquare,
   Mic,
   MicOff,
   MonitorUp,
+  PanelLeft,
   PhoneOff,
+  Plus,
+  Search,
   Settings,
-  SquareCheck,
   UserPlus,
-  Users,
   Video,
   Volume2,
 } from '@hanzogui/lucide-icons-2'
@@ -52,13 +47,15 @@ import {
   type RosterMember,
 } from '~/workspace/store.ts'
 import { openConnectModal } from './ConnectOrgModal.tsx'
+import { openCreateModal } from './CreateModal.tsx'
 import { press } from './press.ts'
+import { surfaceAt } from './surfaces.ts'
+import { SurfaceNavSection } from './SurfaceNavSection.tsx'
 import {
   DockIconBtn,
   MemberPortrait,
   SectionHead,
   VoiceActionBtn,
-  WorkspaceNavItem,
 } from './SidebarParts.tsx'
 
 export { MemberPortrait } from './SidebarParts.tsx'
@@ -68,11 +65,13 @@ export function UnifiedSidebar({
   userEmail,
   userAvatar,
   onSignOut,
+  onCollapse,
 }: {
   userName: string
   userEmail?: string
   userAvatar?: string
   onSignOut: () => void
+  onCollapse?: () => void
 }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -92,9 +91,15 @@ export function UnifiedSidebar({
     cameraOn,
     roster,
     messages,
+    attention,
+    spaces,
     inboxUnread,
     hydrating,
   } = useWorkspace()
+
+  const activeSurface = surfaceAt(pathname)
+  const surfaceId = activeSurface?.id ?? 'home'
+  const surfaceTitle = activeSurface?.label ?? 'Home'
 
   const [orgMenuOpen, setOrgMenuOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -160,191 +165,204 @@ export function UnifiedSidebar({
             ? 'Voice Error'
             : ''
 
+  const handlePrimaryNew = () => {
+    if (surfaceId === 'chat') {
+      setChannelErr(null)
+      setCreatingCh((v) => !v)
+    } else {
+      openCreateModal()
+    }
+  }
+
   return (
     <YStack
       flex={1}
       minH={0}
-      borderRightWidth={1}
-      style={{ backgroundColor: paint.sidebar, borderRightColor: paint.sidebarRule }}
+      style={{ backgroundColor: paint.sidebar }}
       data-testid="team-left-sidebar"
     >
-      {/* 1. Organization Header */}
-      <Popover open={orgMenuOpen} onOpenChange={setOrgMenuOpen} placement="bottom-start" allowFlip stayInFrame>
-        <Popover.Trigger asChild>
+      {/* 1. Contextual Surface Header + Org Switcher + Collapse */}
+      <XStack
+        height={44}
+        px={12}
+        items="center"
+        justify="space-between"
+        gap={6}
+      >
+        <Popover open={orgMenuOpen} onOpenChange={setOrgMenuOpen} placement="bottom-start" allowFlip stayInFrame>
+          <Popover.Trigger asChild>
+            <XStack
+              {...press(() => setOrgMenuOpen((v) => !v), `${surfaceTitle} · ${activeOrg?.name || 'Workspace'}`)}
+              px={4}
+              py={4}
+              rounded={6}
+              items="center"
+              gap={5}
+              hoverStyle={{ background: paint.rowHover }}
+              focusVisibleStyle={ring}
+              data-testid="sidebar-org-switcher-trigger"
+            >
+              <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }} numberOfLines={1}>
+                {surfaceTitle}
+              </SizableText>
+              <ChevronDown size={13} color={paint.dim} />
+            </XStack>
+          </Popover.Trigger>
+          <Popover.Content
+            role="menu"
+            borderWidth={1}
+            rounded={10}
+            p={8}
+            width={232}
+            style={{ backgroundColor: paint.card, borderColor: paint.border, zIndex: 100000 }}
+          >
+            <YStack gap={4}>
+              <SizableText px={8} py={2} fontSize={10.5} fontWeight="700" style={{ color: paint.dim }}>
+                {`${activeOrg?.name || 'WORKSPACE'} · ${orgSubtitle}`}
+              </SizableText>
+              {orgs.length === 0 ? (
+                <SizableText px={8} py={4} fontSize={12} style={{ color: paint.dim }}>
+                  No workspaces loaded
+                </SizableText>
+              ) : (
+                orgs.map((o) => {
+                  const active = o.id === activeOrg?.id
+                  return (
+                    <XStack
+                      key={o.id}
+                      {...press(() => {
+                        selectGuildOrg(o.id)
+                        setOrgMenuOpen(false)
+                      }, `Switch to ${o.name}`)}
+                      px={8}
+                      py={6}
+                      rounded={6}
+                      items="center"
+                      justify="space-between"
+                      style={active ? { backgroundColor: paint.rowActive } : undefined}
+                      hoverStyle={{ background: paint.rowHover }}
+                    >
+                      <SizableText fontSize={12.5} fontWeight={active ? '600' : '500'} style={{ color: paint.ink }}>
+                        {o.name}
+                      </SizableText>
+                      {active ? <Check size={13} color={paint.ink} /> : null}
+                    </XStack>
+                  )
+                })
+              )}
+              <Separator borderColor={paint.rule} my={2} />
+              <XStack
+                {...press(() => {
+                  setOrgMenuOpen(false)
+                  openConnectModal('connect')
+                }, 'Invite people or connect org')}
+                px={8}
+                py={5}
+                gap={7}
+                rounded={6}
+                items="center"
+                hoverStyle={{ background: paint.rowHover }}
+              >
+                <UserPlus size={13} color={paint.mute} />
+                <SizableText fontSize={12.5} style={{ color: paint.ink }}>
+                  Invite teammates…
+                </SizableText>
+              </XStack>
+              <XStack
+                {...press(() => {
+                  setOrgMenuOpen(false)
+                  openSettingsModal('general')
+                }, 'Organization settings')}
+                px={8}
+                py={5}
+                gap={7}
+                rounded={6}
+                items="center"
+                hoverStyle={{ background: paint.rowHover }}
+              >
+                <Settings size={13} color={paint.mute} />
+                <SizableText fontSize={12.5} style={{ color: paint.ink }}>
+                  Organization Settings
+                </SizableText>
+              </XStack>
+            </YStack>
+          </Popover.Content>
+        </Popover>
+
+        <XStack items="center" gap={2}>
           <XStack
-            {...press(() => setOrgMenuOpen((v) => !v), `${activeOrg?.name || 'Workspace'} organization menu`)}
-            px={12}
-            py={9}
+            {...press(() => window.dispatchEvent(new CustomEvent('hanzo:team-open-command-palette')), 'Search (⌘K)')}
+            width={26}
+            height={26}
+            rounded={6}
             items="center"
-            justify="space-between"
-            borderBottomWidth={1}
-            style={{ borderBottomColor: paint.sidebarRule }}
+            justify="center"
             hoverStyle={{ background: paint.rowHover }}
             focusVisibleStyle={ring}
-            data-testid="sidebar-org-switcher-trigger"
+            data-testid="sidebar-search-btn"
           >
-            <YStack flex={1} minW={0} gap={1}>
-              <XStack items="center" gap={5}>
-                <SizableText fontSize={14} fontWeight="700" style={{ color: paint.ink }} numberOfLines={1}>
-                  {activeOrg?.name || 'Workspace'}
-                </SizableText>
-                <ChevronDown size={13} color={paint.dim} />
-              </XStack>
-              <SizableText fontSize={11} style={{ color: paint.dim }} numberOfLines={1}>
-                {orgSubtitle}
-              </SizableText>
-            </YStack>
+            <Search size={14} color={paint.mute} />
           </XStack>
-        </Popover.Trigger>
-        <Popover.Content
-          role="menu"
+          {onCollapse ? (
+            <XStack
+              {...press(onCollapse, 'Toggle left sidebar (⌘B)')}
+              width={30}
+              height={30}
+              rounded={8}
+              items="center"
+              justify="center"
+              hoverStyle={{ background: paint.rowHover }}
+              focusVisibleStyle={ring}
+              data-slot="sidebar-toggle"
+              data-testid="sidebar-collapse-btn"
+            >
+              <PanelLeft size={16} strokeWidth={1.85} color={paint.mute} />
+            </XStack>
+          ) : null}
+        </XStack>
+      </XStack>
+
+      {/* Primary Pill "+ New" Action */}
+      <YStack px={10} pb={8}>
+        <XStack
+          {...press(handlePrimaryNew, 'New item')}
+          height={32}
+          px={12}
+          gap={7}
+          rounded={round.pill}
           borderWidth={1}
-          rounded={10}
-          p={8}
-          width={232}
-          style={{ backgroundColor: paint.sidebar, borderColor: paint.paneEdge, zIndex: 100000 }}
+          items="center"
+          style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+          hoverStyle={{ background: paint.hover }}
+          focusVisibleStyle={ring}
+          data-testid="sidebar-new-btn"
         >
-          <YStack gap={4}>
-            <SizableText px={8} py={2} fontSize={10.5} fontWeight="700" style={{ color: paint.dim }}>
-              WORKSPACES
-            </SizableText>
-            {orgs.length === 0 ? (
-              <SizableText px={8} py={4} fontSize={12} style={{ color: paint.dim }}>
-                No workspaces loaded
-              </SizableText>
-            ) : (
-              orgs.map((o) => {
-                const active = o.id === activeOrg?.id
-                return (
-                  <XStack
-                    key={o.id}
-                    {...press(() => {
-                      selectGuildOrg(o.id)
-                      setOrgMenuOpen(false)
-                    }, `Switch to ${o.name}`)}
-                    px={8}
-                    py={6}
-                    rounded={6}
-                    items="center"
-                    justify="space-between"
-                    style={active ? { backgroundColor: paint.rowActive } : undefined}
-                    hoverStyle={{ background: paint.rowHover }}
-                  >
-                    <SizableText fontSize={12.5} fontWeight={active ? '600' : '500'} style={{ color: paint.ink }}>
-                      {o.name}
-                    </SizableText>
-                    {active ? <Check size={13} color={paint.ink} /> : null}
-                  </XStack>
-                )
-              })
-            )}
-            <Separator borderColor={paint.rule} my={2} />
-            <XStack
-              {...press(() => {
-                setOrgMenuOpen(false)
-                openConnectModal('connect')
-              }, 'Invite people or connect org')}
-              px={8}
-              py={5}
-              gap={7}
-              rounded={6}
-              items="center"
-              hoverStyle={{ background: paint.rowHover }}
-            >
-              <UserPlus size={13} color={paint.mute} />
-              <SizableText fontSize={12.5} style={{ color: paint.ink }}>
-                Invite teammates…
-              </SizableText>
-            </XStack>
-            <XStack
-              {...press(() => {
-                setOrgMenuOpen(false)
-                openSettingsModal('general')
-              }, 'Organization settings')}
-              px={8}
-              py={5}
-              gap={7}
-              rounded={6}
-              items="center"
-              hoverStyle={{ background: paint.rowHover }}
-            >
-              <Settings size={13} color={paint.mute} />
-              <SizableText fontSize={12.5} style={{ color: paint.ink }}>
-                Organization Settings
-              </SizableText>
-            </XStack>
-          </YStack>
-        </Popover.Content>
-      </Popover>
+          <Plus size={14} color={paint.ink} />
+          <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.ink }}>
+            {surfaceId === 'chat' ? 'New channel' : surfaceId === 'tracker' ? 'New task' : surfaceId === 'spaces' ? 'New doc' : 'New'}
+          </SizableText>
+        </XStack>
+      </YStack>
 
-      {/* Scrollable Navigation Body */}
+      {/* Scrollable Contextual Navigation Body */}
       <ScrollArea flex={1} minH={0}>
-        <YStack px={8} py={8} gap={12}>
-          {/* 2. Core Workspaces */}
-          <YStack gap={2} data-testid="sidebar-workspaces">
-            <WorkspaceNavItem
-              label="Home"
-              icon={<Home size={14} color={pathname === '/home' ? paint.ink : paint.mute} />}
-              active={pathname === '/home'}
-              onPress={() => navigate('/home')}
-              testId="nav-ws-home"
-            />
-            <WorkspaceNavItem
-              label="Inbox"
-              badge={inboxUnread > 0 ? String(inboxUnread) : undefined}
-              icon={<InboxIcon size={14} color={pathname === '/inbox' ? paint.ink : paint.mute} />}
-              active={pathname === '/inbox'}
-              onPress={() => navigate('/inbox')}
-              testId="nav-ws-inbox"
-            />
-            <WorkspaceNavItem
-              label="Threads"
-              badge={threadsCount > 0 ? String(threadsCount) : undefined}
-              icon={<MessagesSquare size={14} color={pathname === '/threads' ? paint.ink : paint.mute} />}
-              active={pathname === '/threads'}
-              onPress={() => navigate('/threads')}
-              testId="nav-ws-threads"
-            />
-            <WorkspaceNavItem
-              label="Office"
-              liveDot={voiceStatus === 'connected'}
-              icon={<Building2 size={14} color={pathname === '/office' ? paint.ink : paint.mute} />}
-              active={pathname === '/office'}
-              onPress={() => navigate('/office')}
-              testId="nav-ws-office"
-            />
-            <WorkspaceNavItem
-              label="People"
-              icon={<Users size={14} color={pathname === '/people' ? paint.ink : paint.mute} />}
-              active={pathname === '/people'}
-              onPress={() => navigate('/people')}
-              testId="nav-ws-people"
-            />
-            <WorkspaceNavItem
-              label="Work"
-              icon={<SquareCheck size={14} color={pathname.startsWith('/issues') || pathname.startsWith('/projects') ? paint.ink : paint.mute} />}
-              active={pathname.startsWith('/issues') || pathname.startsWith('/projects')}
-              onPress={() => navigate('/issues')}
-              testId="nav-ws-work"
-            />
-            <WorkspaceNavItem
-              label="Spaces"
-              icon={<Layers size={14} color={pathname.startsWith('/spaces') ? paint.ink : paint.mute} />}
-              active={pathname.startsWith('/spaces')}
-              onPress={() => navigate('/spaces')}
-              testId="nav-ws-spaces"
-            />
-            <WorkspaceNavItem
-              label="Memory"
-              icon={<Brain size={14} color={pathname === '/memory' ? paint.ink : paint.mute} />}
-              active={pathname === '/memory'}
-              onPress={() => navigate('/memory')}
-              testId="nav-ws-memory"
-            />
-          </YStack>
+        <YStack px={8} py={4} gap={14}>
+          {/* 2. Surface-Specific Contextual Views */}
+          <SurfaceNavSection
+            surfaceId={surfaceId}
+            pathname={pathname}
+            attention={attention}
+            spaces={spaces}
+            inboxUnread={inboxUnread}
+            threadsCount={threadsCount}
+            voiceConnected={voiceStatus === 'connected'}
+            navigate={navigate}
+          />
 
-          {/* 3. CHANNELS (+) */}
-          <YStack gap={2}>
+          {/* 3. CHANNELS, VOICE & DIRECT MESSAGES (hidden on minimal Home shell) */}
+          {surfaceId !== 'home' ? (
+            <>
+              <YStack gap={2}>
             <SectionHead
               label="CHANNELS"
               onAdd={() => {
@@ -611,6 +629,8 @@ export function UnifiedSidebar({
               })
             )}
           </YStack>
+            </>
+          ) : null}
         </YStack>
       </ScrollArea>
 

@@ -9,6 +9,7 @@
  */
 import { Separator } from '@hanzo/gui'
 import { Screen, Sheet, SheetContent, SizableText, XStack, YStack } from '@hanzo/ui'
+import { PanelLeft } from '@hanzogui/lucide-icons-2'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
@@ -17,11 +18,13 @@ import { useSession } from '~/data/session.tsx'
 import { useSpace } from '~/data/space.tsx'
 import { openSettingsModal, SettingsModal, type SettingsTab } from '~/settings/SettingsModal.tsx'
 import { sidebarWidthPxFor, useTeamSettings } from '~/settings/preferences.ts'
-import { paint, round, rung } from '~/theme/theme.ts'
-import { toggleRightThreadPane } from '~/workspace/store.ts'
+import { paint, ring, round, rung } from '~/theme/theme.ts'
+import { toggleRightThreadPane, toggleSplitAgentPane } from '~/workspace/store.ts'
 import { BusinessHeader } from './BusinessHeader.tsx'
 import { ConnectOrgModal, openConnectModal } from './ConnectOrgModal.tsx'
-import { INLINE_ASIDE, INLINE_NAV, PAD } from './measure.ts'
+import { CreateModal } from './CreateModal.tsx'
+import { INLINE_ASIDE, INLINE_NAV, PAD, PANE_ROUND, SEAM } from './measure.ts'
+import { press } from './press.ts'
 import { Rail } from './Rail.tsx'
 import { RightPane } from './RightPane.tsx'
 import { surfaceAt } from './surfaces.ts'
@@ -56,7 +59,10 @@ export const Shell = ({ children }: ShellProps) => {
   const [width, onLayout] = useWidth()
   const [navCollapsed, setNavCollapsed] = useState(() => {
     try {
-      return typeof window !== 'undefined' && window.localStorage.getItem('hanzo.team.sidebar.collapsed') === 'true'
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('hanzo.team.sidebar.collapsed') : null
+      if (saved === 'true') return true
+      if (saved === 'false') return false
+      return typeof window !== 'undefined' && (window.location.pathname === '/' || window.location.pathname === '/home')
     } catch {
       return false
     }
@@ -104,7 +110,28 @@ export const Shell = ({ children }: ShellProps) => {
   )
 
   useEffect(() => {
+    let chordC = 0
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const typing = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
+      // Global `c` then `t` chord -> quick create task (keyboard-first workflow)
+      if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === 'c') {
+          chordC = Date.now()
+          return
+        }
+        if (e.key === 't' && Date.now() - chordC < 800) {
+          chordC = 0
+          e.preventDefault()
+          reach('/issues')
+          return
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\' && !e.altKey) {
+        e.preventDefault()
+        toggleSplitAgentPane()
+        return
+      }
       const action = matchTeamShortcut({
         key: e.key,
         metaKey: e.metaKey,
@@ -181,10 +208,15 @@ export const Shell = ({ children }: ShellProps) => {
         flex={1}
         minH={0}
         onLayout={onLayout}
+        pr={SEAM}
+        pb={SEAM}
+        pt={SEAM}
+        gap={SEAM}
       >
-        {/* Col 1: 56px Guild Rail */}
+        {/* Col 1: 48px Icon-Only Surface Rail */}
         <Rail
           onSurface={reach}
+          onShortcuts={() => setShortcutsOpen((v) => !v)}
           account={{
             user: userIdentity,
             currentOrg: currentOrgInfo,
@@ -198,13 +230,20 @@ export const Shell = ({ children }: ShellProps) => {
           }}
         />
 
-        {/* Col 2: Configurable Width (216px | 248px | 288px) Discord × Mattermost Channel Sidebar */}
+        {/* Col 2: Floating Rounded Contextual Navigator Pane (256px) */}
         {inlineNavOpen ? (
           <YStack
             width={sidebarW}
             shrink={0}
             minH={0}
-            style={{ transition: 'width var(--team-panel-anim-ms, 150ms) ease' }}
+            rounded={PANE_ROUND}
+            borderWidth={1}
+            overflow="hidden"
+            style={{
+              backgroundColor: paint.sidebar,
+              borderColor: paint.paneEdge,
+              transition: 'width var(--team-panel-anim-ms, 150ms) ease',
+            }}
             data-parity-key="shell.nav"
           >
             <UnifiedSidebar
@@ -212,26 +251,49 @@ export const Shell = ({ children }: ShellProps) => {
               userEmail={userIdentity.email}
               userAvatar={userIdentity.avatar}
               onSignOut={leave}
+              onCollapse={toggleSidebar}
             />
           </YStack>
         ) : null}
 
-        {/* Col 3: Main Stage */}
+        {/* Col 3: Floating Rounded Fluid Main Stage */}
         <YStack
           flex={1}
           minW={0}
           minH={0}
+          rounded={PANE_ROUND}
+          borderWidth={1}
           overflow="hidden"
-          style={{ backgroundColor: paint.panel }}
+          style={{ backgroundColor: paint.panel, borderColor: paint.paneEdge }}
           data-parity-key="shell.main"
           data-testid="team-main-stage"
           position="relative"
         >
+          {!inlineNavOpen ? (
+            <XStack
+              {...press(toggleSidebar, 'Toggle left sidebar (⌘B)')}
+              position="absolute"
+              t={8}
+              l={10}
+              width={30}
+              height={30}
+              rounded={8}
+              items="center"
+              justify="center"
+              hoverStyle={{ background: paint.hover }}
+              focusVisibleStyle={ring}
+              style={{ zIndex: 30 }}
+              data-slot="sidebar-toggle"
+              data-testid="sidebar-expand-btn"
+            >
+              <PanelLeft size={16} strokeWidth={1.85} color={paint.mute} />
+            </XStack>
+          ) : null}
           {children}
           {wide ? null : <RightPane full />}
         </YStack>
 
-        {/* Col 4: 296px Contextual Right Pane (Mattermost Thread RHS or Workforce Roster) */}
+        {/* Col 4: On-Demand Floating Split Pane (Thread RHS / Agent Split / Workforce Roster) */}
         {wide ? <RightPane /> : null}
       </XStack>
 
@@ -275,6 +337,7 @@ export const Shell = ({ children }: ShellProps) => {
         </SheetContent>
       </Sheet>
 
+      <CreateModal />
       <ConnectOrgModal />
       <SettingsModal user={userIdentity} orgName={currentOrgInfo.displayName} />
     </Screen>
