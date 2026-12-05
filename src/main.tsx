@@ -1,3 +1,6 @@
+// FIRST: put the address back to its slash-less form (./data/path.ts) before any
+// module below reads it; the sign-in callback compares it exactly.
+import '~/data/unslash.ts'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 // THE FACES. Zen is authored in `@hanzo/font`, which ships the woff2 the
