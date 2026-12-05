@@ -11,6 +11,7 @@
  */
 import { Theme } from '@hanzo/gui'
 import { Input, SizableText, XStack, YStack } from '@hanzo/ui'
+import { SignInPanel } from '@hanzo/ui/auth/panel'
 import {
   ArrowRight,
   FileText,
@@ -25,6 +26,7 @@ import {
 } from '@hanzogui/lucide-icons-2'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { brand } from '~/data/brand.ts'
 import { useSession } from '~/data/session.tsx'
 import { useHanzoPreferences } from '~/settings/preferences.ts'
 import { HanzoLogoMark } from '~/shell/Rail.tsx'
@@ -41,17 +43,26 @@ import {
   type Glyph,
   type NavFeature,
 } from './landingData.ts'
+import { GetTheApp } from './GetTheApp.tsx'
 import { START } from './start.ts'
 
 const SITE = 'https://hanzo.ai'
 
+
 export function TeamLanding() {
-  const { standing, depart, enterGuest } = useSession()
+  const { standing, depart, enterGuest, request } = useSession()
   const { effectiveTheme } = useHanzoPreferences()
   const [viewportWidth, onLayout] = useWidth()
   const isLight = effectiveTheme === 'light'
   const showRails = viewportWidth >= 1080
   const showDividers = viewportWidth >= 640
+  const signedOut = standing !== 'in'
+  // Text beside the sign-in card needs ~680px in the centre column (the rails take 2 x 224px when shown).
+  // Text beside the sign-in card needs ~680px in the centre column. Signed out, the right rail's actions move
+  // under the text, so only the left rail (224px) takes width.
+  const centre = viewportWidth - (showRails ? (signedOut ? 224 : 448) : 0) - 48
+  const split = signedOut && centre >= 680
+  const rightRail = showRails && !split
   const [activeTabId, setActiveTabId] = useState<string>('mail')
   const [activeFeatureId, setActiveFeatureId] = useState<string>('home-nav')
   const [query, setQuery] = useState('')
@@ -120,6 +131,90 @@ export function TeamLanding() {
     setAppearanceMode(isLight ? 'zen' : 'light')
   }
 
+  // Sign Up, Book a demo, Downloads and Links: in the right rail, or under the hero's description when the
+  // sign-in card stands beside it (signed out and wide enough); the right rail then stays out of the way.
+  const signUpCta = (
+    <XStack
+      {...press(startSignUp, 'Sign Up')}
+      height={40}
+      px={18}
+      gap={7}
+      rounded={round.pill}
+      items="center"
+      justify="center"
+      style={{
+        backgroundColor: paint.composerAccent,
+        boxShadow: 'var(--team-landing-cta-glow)',
+      }}
+      data-testid="landing-signup-cta"
+    >
+      <SizableText fontSize={13.5} fontWeight="600" style={{ color: paint.composerAccentInk }}>
+        Sign Up
+      </SizableText>
+      <ArrowRight size={14} color={paint.composerAccentInk} />
+    </XStack>
+  )
+  const demoCta = (
+    <a
+      href={`${SITE}/contact?product=team`}
+      target="_blank"
+      rel="noreferrer"
+      style={{ textDecoration: 'none' }}
+    >
+      <XStack
+        height={40}
+        px={18}
+        rounded={round.pill}
+        borderWidth={1}
+        items="center"
+        justify="center"
+        style={{ backgroundColor: paint.card, borderColor: paint.border }}
+        hoverStyle={{ background: paint.hover }}
+      >
+        <SizableText fontSize={13.5} fontWeight="500" style={{ color: paint.ink }}>
+          Book a demo
+        </SizableText>
+      </XStack>
+    </a>
+  )
+  const downloadLinks = (
+    <YStack gap={8} pl={4}>
+      <SizableText fontSize={12} fontWeight="500" style={{ color: paint.dim }}>
+        Downloads
+      </SizableText>
+      <YStack gap={8} pl={8}>
+        {[
+          ['Download for Desktop', `${SITE}/download`],
+          ['Download for iOS', `${SITE}/download#ios`],
+          ['Download for Android', `${SITE}/download#android`],
+        ].map(([label, href]) => (
+          <a key={label} href={href} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
+            <SizableText fontSize={13} style={{ color: paint.mute }}>
+              {label}
+            </SizableText>
+          </a>
+        ))}
+      </YStack>
+    </YStack>
+  )
+  const siteLinks = (
+    <YStack gap={10} pl={4}>
+      <SizableText fontSize={12} fontWeight="500" style={{ color: paint.dim }}>
+        Links
+      </SizableText>
+      <XStack items="center" gap={12} pl={4}>
+        <a href="https://github.com/hanzoai/team" target="_blank" rel="noreferrer" aria-label="GitHub" style={{ color: 'inherit' }}>
+          <Github size={16} color={paint.mute} />
+        </a>
+        <a href="https://docs.hanzo.team" target="_blank" rel="noreferrer" aria-label="Docs" style={{ color: 'inherit' }}>
+          <FileText size={16} color={paint.mute} />
+        </a>
+        <a href="https://hanzo.ai" target="_blank" rel="noreferrer" aria-label="Hanzo AI" style={{ color: 'inherit' }}>
+          <Globe size={16} color={paint.mute} />
+        </a>
+      </XStack>
+    </YStack>
+  )
   return (
     <Theme name={effectiveTheme}>
       <YStack
@@ -375,17 +470,28 @@ export function TeamLanding() {
 
         {/* CENTER COLUMN: Editorial Hero + Vibrant Interactive Product Showcase */}
         <YStack flex={1} minW={0} items="center" px={24} pt={54} pb={64} gap={36}>
-          {/* Editorial Display Hero */}
-          <YStack items="center" gap={18} maxW={680} width="100%">
+          {/* Editorial Display Hero. Signed out, it is laid out like hanzo.bot: title and line on the
+              left, the sign-in card every Hanzo site shares (@hanzo/ui/auth/panel) on the right; on a
+              narrow window the card sits under the text. Signed in, the centred hero keeps its CTAs. */}
+          <XStack
+            width="100%"
+            maxW={split ? 960 : 680}
+            items="center"
+            justify="center"
+            gap={split ? 40 : 28}
+            flexWrap={split ? 'nowrap' : 'wrap'}
+            data-testid="landing-hero"
+          >
+          <YStack items={split ? 'flex-start' : 'center'} gap={18} flex={split ? 1 : undefined} minW={0} width={split ? undefined : '100%'}>
             <SizableText
-              fontSize={52}
-              lineHeight={58}
+              fontSize={split ? 46 : 52}
+              lineHeight={split ? 52 : 58}
               fontWeight="400"
               style={{
                 color: paint.ink,
                 fontFamily: 'var(--team-display-font)',
                 letterSpacing: -1.1,
-                textAlign: 'center',
+                textAlign: split ? 'left' : 'center',
               }}
               data-testid="landing-hero-title"
             >
@@ -397,14 +503,21 @@ export function TeamLanding() {
               lineHeight={26}
               style={{
                 color: paint.mute,
-                textAlign: 'center',
+                textAlign: split ? 'left' : 'center',
                 maxWidth: 540,
               }}
             >
               Hanzo Team replaces 27+ apps with a cohesive, fast, open source workspace for your whole company.
             </SizableText>
 
-            {/* Primary & Secondary Pill CTAs */}
+            {split ? (
+              <YStack gap={22} pt={10} width="100%" items="flex-start" data-testid="landing-hero-actions">
+                {demoCta}
+                <GetTheApp />
+              </YStack>
+            ) : null}
+
+            {signedOut ? null : (
             <XStack items="center" justify="center" flexWrap="wrap" gap={12} pt={6}>
               <XStack
                 {...press(startSignUp, 'Get Hanzo')}
@@ -446,7 +559,32 @@ export function TeamLanding() {
                 </XStack>
               </a>
             </XStack>
+            )}
           </YStack>
+
+          {signedOut ? (
+            <YStack width="100%" maxW={split ? 360 : 400} shrink={0} data-testid="landing-signin-panel">
+              <SignInPanel
+                title={`Sign in to Hanzo ${brand.title}`}
+                line="Channels, issues, docs, and AI teammates in one workspace."
+                request={request}
+                termsHref={`${SITE}/terms`}
+                privacyHref={`${SITE}/privacy`}
+                background={paint.card}
+                borderColor={paint.border}
+                signup
+              />
+            </YStack>
+          ) : null}
+
+          {/* Narrow: the same actions, centred under the card. */}
+          {signedOut && !split ? (
+            <YStack width="100%" items="center" gap={20} pt={4} data-testid="landing-hero-actions">
+              {demoCta}
+              <GetTheApp center />
+            </YStack>
+          ) : null}
+          </XStack>
 
           {/* Vibrant Gradient Showcase Card with Interactive Tab Strip */}
           <YStack
@@ -655,7 +793,7 @@ export function TeamLanding() {
         </YStack>
 
         {/* RIGHT RAIL: Sticky Sign Up, Demo, Downloads & Links */}
-        {showRails ? (
+        {rightRail ? (
         <YStack
           width={224}
           shrink={0}
@@ -670,89 +808,13 @@ export function TeamLanding() {
           data-testid="landing-right-rail"
         >
           <YStack gap={10}>
-            <XStack
-              {...press(startSignUp, 'Sign Up')}
-              height={40}
-              px={18}
-              gap={7}
-              rounded={round.pill}
-              items="center"
-              justify="center"
-              style={{
-                backgroundColor: paint.composerAccent,
-                boxShadow: 'var(--team-landing-cta-glow)',
-              }}
-              data-testid="landing-signup-cta"
-            >
-              <SizableText fontSize={13.5} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-                Sign Up
-              </SizableText>
-              <ArrowRight size={14} color={paint.composerAccentInk} />
-            </XStack>
-
-            <a
-              href={`${SITE}/contact?product=team`}
-              target="_blank"
-              rel="noreferrer"
-              style={{ textDecoration: 'none' }}
-            >
-              <XStack
-                height={40}
-                px={18}
-                rounded={round.pill}
-                borderWidth={1}
-                items="center"
-                justify="center"
-                style={{ backgroundColor: paint.card, borderColor: paint.border }}
-                hoverStyle={{ background: paint.hover }}
-              >
-                <SizableText fontSize={13.5} fontWeight="500" style={{ color: paint.ink }}>
-                  Book a demo
-                </SizableText>
-              </XStack>
-            </a>
+            {signUpCta}
+            {demoCta}
           </YStack>
 
-          <YStack gap={8} pl={4}>
-            <SizableText fontSize={12} fontWeight="500" style={{ color: paint.dim }}>
-              Downloads
-            </SizableText>
-            <YStack gap={8} pl={8}>
-              {[
-                ['Download for Desktop', `${SITE}/download`],
-                ['Download for iOS', `${SITE}/download#ios`],
-                ['Download for Android', `${SITE}/download#android`],
-              ].map(([label, href]) => (
-                <a key={label} href={href} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                  <SizableText fontSize={13} style={{ color: paint.mute }}>
-                    {label}
-                  </SizableText>
-                </a>
-              ))}
-            </YStack>
-          </YStack>
+          {downloadLinks}
 
-          <YStack gap={10} pl={4}>
-            <SizableText fontSize={12} fontWeight="500" style={{ color: paint.dim }}>
-              Links
-            </SizableText>
-            <XStack items="center" gap={12} pl={4}>
-              <a href="https://github.com/hanzoai/team" target="_blank" rel="noreferrer" aria-label="GitHub" style={{ color: 'inherit' }}>
-                <Github size={16} color={paint.mute} />
-              </a>
-              <a href="https://docs.hanzo.team" target="_blank" rel="noreferrer" aria-label="Docs" style={{ color: 'inherit' }}>
-                <FileText size={16} color={paint.mute} />
-              </a>
-              <a href="https://hanzo.ai" target="_blank" rel="noreferrer" aria-label="Hanzo AI" style={{ color: 'inherit' }}>
-                <Globe size={16} color={paint.mute} />
-              </a>
-              <a href="/login" aria-label="Sign in" style={{ color: 'inherit', textDecoration: 'none' }}>
-                <SizableText fontSize={12} style={{ color: paint.mute }}>
-                  Sign in
-                </SizableText>
-              </a>
-            </XStack>
-          </YStack>
+          {siteLinks}
         </YStack>
         ) : null}
         </XStack>
