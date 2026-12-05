@@ -18,6 +18,8 @@ import {
   Users,
 } from '@hanzogui/lucide-icons-2'
 
+import { SECTIONS, sectionAt, type Section } from './sections.ts'
+
 export type Glyph = typeof SquareCheck
 
 export type Surface = {
@@ -27,38 +29,27 @@ export type Surface = {
   path: string
 }
 
-export const SURFACES: readonly Surface[] = [
-  { id: 'home', label: 'Home', icon: Home, path: '/home' },
-  { id: 'inbox', label: 'Inbox', icon: Inbox, path: '/inbox' },
-  { id: 'mail', label: 'Mail', icon: Mail, path: '/mail' },
-  { id: 'chat', label: 'Chat', icon: MessagesSquare, path: '/chat' },
-  { id: 'tracker', label: 'Tasks', icon: SquareCheck, path: '/issues' },
-  { id: 'spaces', label: 'Docs', icon: Layers, path: '/spaces' },
-  { id: 'databases', label: 'Databases', icon: Database, path: '/databases' },
-  { id: 'calendar', label: 'Calendar', icon: Calendar, path: '/calendar' },
-  { id: 'agents', label: 'Agents & Routines', icon: Sparkles, path: '/agents' },
-  { id: 'calls', label: 'Calls & HQ', icon: Phone, path: '/calls' },
-  { id: 'crm', label: 'CRM', icon: Briefcase, path: '/crm' },
-  { id: 'memory', label: 'Memory', icon: Brain, path: '/memory' },
-  { id: 'people', label: 'People', icon: Users, path: '/people' },
-  { id: 'bots', label: 'Bots', icon: Bot, path: '/bots' },
-]
+/** One glyph a section: a section added without one does not compile. */
+const GLYPHS: Record<Section['id'], Glyph> = {
+  home: Home,
+  inbox: Inbox,
+  mail: Mail,
+  chat: MessagesSquare,
+  tracker: SquareCheck,
+  spaces: Layers,
+  databases: Database,
+  calendar: Calendar,
+  agents: Sparkles,
+  calls: Phone,
+  crm: Briefcase,
+  memory: Brain,
+  people: Users,
+  bots: Bot,
+}
 
-export const surfaceAt = (pathname: string): Surface | undefined =>
-  SURFACES.find(
-    (s) =>
-      pathname === s.path ||
-      pathname.startsWith(`${s.path}/`) ||
-      (s.id === 'home' && (pathname === '/overview' || pathname.startsWith('/overview/'))) ||
-      (s.id === 'chat' && (pathname === '/threads' || pathname.startsWith('/threads/'))) ||
-      (s.id === 'calls' && (pathname === '/office' || pathname.startsWith('/office/'))) ||
-      (s.id === 'spaces' && (pathname === '/canvas' || pathname.startsWith('/canvas/') || pathname === '/studio' || pathname.startsWith('/studio/'))) ||
-      (s.id === 'calendar' && (pathname === '/cal' || pathname.startsWith('/cal/'))) ||
-      (s.id === 'tracker' &&
-        (pathname === '/mine' ||
-          pathname.startsWith('/mine/') ||
-          pathname === '/projects' ||
-          pathname.startsWith('/projects/') ||
-          pathname === '/files' ||
-          pathname.startsWith('/files/'))),
-  )
+export const SURFACES: readonly Surface[] = SECTIONS.map((s) => ({ ...s, icon: GLYPHS[s.id] }))
+
+export const surfaceAt = (pathname: string): Surface | undefined => {
+  const id = sectionAt(pathname)?.id
+  return id && SURFACES.find((s) => s.id === id)
+}
