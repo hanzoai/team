@@ -64,17 +64,23 @@ export function describeRouteTab(pathname: string): { title: string; icon: TabIc
     if (p.startsWith('/files')) return { title: 'Files', icon: 'docs' }
     return { title: 'Tasks', icon: 'tasks' }
   }
-  if (p.startsWith('/spaces')) return { title: 'Docs', icon: 'docs' }
+  if (p.startsWith('/spaces') || p.startsWith('/docs')) return { title: 'Docs', icon: 'docs' }
   if (p.startsWith('/canvas')) return { title: 'Canvas', icon: 'canvas' }
   if (p.startsWith('/databases')) return { title: 'Databases', icon: 'database' }
   if (p.startsWith('/studio')) return { title: 'Studio', icon: 'studio' }
-  if (p.startsWith('/calendar')) return { title: 'Calendar', icon: 'calendar' }
+  if (p.startsWith('/calendar') || p.startsWith('/cal')) return { title: 'Calendar', icon: 'calendar' }
+  if (p.startsWith('/agents/')) {
+    const seg = p.slice('/agents/'.length).split('/')[0]?.replace(/^@/, '').trim()
+    return { title: seg ? `@${seg}` : 'Agents', icon: 'agents' }
+  }
   if (p.startsWith('/agents')) return { title: 'Agents', icon: 'agents' }
   if (p.startsWith('/calls')) return { title: 'Calls', icon: 'calls' }
   if (p.startsWith('/office')) return { title: 'Office', icon: 'office' }
   if (p.startsWith('/crm')) return { title: 'CRM', icon: 'crm' }
   if (p.startsWith('/memory')) return { title: 'Memory', icon: 'memory' }
   if (p.startsWith('/people')) return { title: 'People', icon: 'people' }
+  if (p.startsWith('/settings')) return { title: 'Settings', icon: 'home' }
+  if (p.startsWith('/admin')) return { title: 'Admin', icon: 'home' }
   return { title: 'Home', icon: 'home' }
 }
 

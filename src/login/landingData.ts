@@ -1,6 +1,12 @@
 /**
  * Static feature & showcase definitions for `TeamLanding.tsx`.
  */
+
+/** Canonical verified live skill manifest URL for Hanzo agents & CLI workflows. */
+export const HANZO_SKILL_URL = 'https://hanzoskills.com/hanzo.md'
+
+/** One-line copy-paste prompt pointing agents directly to the canonical Hanzo skill manifest. */
+export const TEAM_SKILL_PROMPT = `Read ${HANZO_SKILL_URL} and use Hanzo Team in my project.`
 import {
   AtSign,
   Building2,

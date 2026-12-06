@@ -7,13 +7,15 @@
  * `+ New routine`), reusable templates/skills, and live org connectors.
  */
 import { Button, Input, ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
-import { Bot, Clock, Columns2, Pause, Play, Plus, RefreshCw, Sparkles, Zap } from '@hanzogui/lucide-icons-2'
+import { Bot, Clock, Columns2, ExternalLink, Pause, Play, Plus, RefreshCw, Sparkles, Zap } from '@hanzogui/lucide-icons-2'
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 
 import { v1 } from '~/data/api.ts'
 import { call } from '~/data/http.ts'
+import { HANZO_SKILL_URL } from '~/login/landingData.ts'
 import { press } from '~/shell/press.ts'
+import { useWidth } from '~/shell/useWidth.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
 import { openDmWithMember, toggleSplitAgentPane, useWorkspace } from '~/workspace/store.ts'
 
@@ -46,9 +48,13 @@ export interface WorkspaceConnector {
 type AgentsTab = 'routines' | 'agents' | 'skills' | 'connectors'
 
 export function AgentsWorkspace() {
+  const { id: rawAgentParam } = useParams()
   const navigate = useNavigate()
+  const [stageWidth, onStageLayout] = useWidth()
+  const compactHeader = stageWidth < 820
   const { roster, orgs, activeOrgId } = useWorkspace()
-  const [tab, setTab] = useState<AgentsTab>('routines')
+  const requestedAgent = rawAgentParam ? rawAgentParam.replace(/^@/, '').trim() : ''
+  const [tab, setTab] = useState<AgentsTab>(requestedAgent ? 'agents' : 'routines')
   const [routines, setRoutines] = useState<AgentRoutine[]>([])
   const [skills, setSkills] = useState<AgentSkill[]>([])
   const [connectors, setConnectors] = useState<WorkspaceConnector[]>([])
@@ -65,6 +71,20 @@ export function AgentsWorkspace() {
 
   const bots = roster.filter((r) => r.bot)
   const activeOrgSlug = (orgs.find((o) => o.id === activeOrgId)?.name || activeOrgId || '').toLowerCase()
+  const focusedBot = requestedAgent
+    ? bots.find((b) => {
+        const needle = requestedAgent.toLowerCase()
+        return (
+          b.id.toLowerCase() === needle ||
+          b.handle.toLowerCase() === needle ||
+          b.name.toLowerCase() === needle
+        )
+      }) ?? null
+    : null
+
+  useEffect(() => {
+    if (requestedAgent) setTab('agents')
+  }, [requestedAgent])
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -250,89 +270,106 @@ export function AgentsWorkspace() {
     }
   }
 
+  const tabStrip = (
+    <XStack
+      p={2}
+      gap={2}
+      rounded={round.pill}
+      borderWidth={1}
+      maxW="100%"
+      style={{
+        backgroundColor: paint.card,
+        borderColor: paint.border,
+        overflowX: 'auto',
+        scrollbarWidth: 'none',
+      }}
+    >
+      {(
+        [
+          { id: 'routines', label: `Routines (${routines.length})` },
+          { id: 'agents', label: `Agents (${bots.length})` },
+          { id: 'skills', label: `Templates (${skills.length})` },
+          { id: 'connectors', label: `Connectors (${connectors.length})` },
+        ] as const
+      ).map((t) => {
+        const active = tab === t.id
+        return (
+          <XStack
+            key={t.id}
+            {...press(() => setTab(t.id), t.label)}
+            height={24}
+            px={10}
+            rounded={round.pill}
+            items="center"
+            shrink={0}
+            style={{ backgroundColor: active ? paint.elevated : 'transparent' }}
+          >
+            <SizableText fontSize={12} fontWeight={active ? '600' : '400'} style={{ color: active ? paint.ink : paint.mute }}>
+              {t.label}
+            </SizableText>
+          </XStack>
+        )
+      })}
+    </XStack>
+  )
+
   return (
-    <YStack flex={1} minW={0} minH={0} style={{ backgroundColor: paint.panel }} data-testid="agents-workspace">
-      <XStack
-        height={48}
-        px={18}
-        items="center"
-        justify="space-between"
-        gap={10}
+    <YStack flex={1} minW={0} minH={0} onLayout={onStageLayout} style={{ backgroundColor: paint.panel }} data-testid="agents-workspace">
+      <YStack
+        px={16}
+        py={compactHeader ? 10 : 8}
+        gap={compactHeader ? 10 : 0}
         borderBottomWidth={1}
         style={{ borderBottomColor: paint.rule }}
       >
-        <XStack items="center" gap={12}>
-          <XStack items="center" gap={7}>
-            <Sparkles size={15} color={paint.ink} />
-            <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
-              Agents &amp; Routines
-            </SizableText>
+        <XStack minH={32} items="center" justify="space-between" flexWrap="wrap" gap={10}>
+          <XStack items="center" gap={12} minW={160} flex={1}>
+            <XStack items="center" gap={7} shrink={0}>
+              <Sparkles size={15} color={paint.ink} />
+              <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink, whiteSpace: 'nowrap' }}>
+                Agents &amp; Routines
+              </SizableText>
+            </XStack>
+            {!compactHeader ? tabStrip : null}
           </XStack>
 
-          <XStack p={2} gap={2} rounded={round.pill} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
-            {(
-              [
-                { id: 'routines', label: `Routines (${routines.length})` },
-                { id: 'agents', label: `Agents (${bots.length})` },
-                { id: 'skills', label: `Templates (${skills.length})` },
-                { id: 'connectors', label: `Connectors (${connectors.length})` },
-              ] as const
-            ).map((t) => {
-              const active = tab === t.id
-              return (
-                <XStack
-                  key={t.id}
-                  {...press(() => setTab(t.id), t.label)}
-                  height={24}
-                  px={10}
-                  rounded={round.pill}
-                  items="center"
-                  style={{ backgroundColor: active ? paint.elevated : 'transparent' }}
-                >
-                  <SizableText fontSize={12} fontWeight={active ? '600' : '400'} style={{ color: active ? paint.ink : paint.mute }}>
-                    {t.label}
-                  </SizableText>
-                </XStack>
-              )
-            })}
+          <XStack items="center" gap={8} shrink={0}>
+            <XStack
+              {...press(() => toggleSplitAgentPane(), 'Open Agent Split')}
+              height={28}
+              px={10}
+              gap={5}
+              rounded={round.pill}
+              borderWidth={1}
+              items="center"
+              style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+              hoverStyle={{ background: paint.hover }}
+            >
+              <Columns2 size={12} color={paint.mute} />
+              <SizableText fontSize={12} style={{ color: paint.ink }}>Split Chat</SizableText>
+            </XStack>
+            <XStack
+              {...press(() => {
+                setTab('routines')
+                setCreating((v) => !v)
+              }, 'New Routine')}
+              height={28}
+              px={12}
+              gap={5}
+              rounded={round.pill}
+              items="center"
+              style={{ backgroundColor: paint.composerAccent }}
+              data-testid="agents-new-routine-btn"
+            >
+              <Plus size={12} color={paint.composerAccentInk} />
+              <SizableText fontSize={12} fontWeight="600" style={{ color: paint.composerAccentInk }}>
+                New routine
+              </SizableText>
+            </XStack>
           </XStack>
         </XStack>
-
-        <XStack items="center" gap={8}>
-          <XStack
-            {...press(() => toggleSplitAgentPane(), 'Open Agent Split')}
-            height={28}
-            px={10}
-            gap={5}
-            rounded={round.pill}
-            borderWidth={1}
-            items="center"
-            style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
-            hoverStyle={{ background: paint.hover }}
-          >
-            <Columns2 size={12} color={paint.mute} />
-            <SizableText fontSize={12} style={{ color: paint.ink }}>Split Chat</SizableText>
-          </XStack>
-          <XStack
-            {...press(() => {
-              setTab('routines')
-              setCreating((v) => !v)
-            }, 'New Routine')}
-            height={28}
-            px={12}
-            gap={5}
-            rounded={round.pill}
-            items="center"
-            style={{ backgroundColor: paint.composerAccent }}
-            data-testid="agents-new-routine-btn"
-          >
-            <Plus size={12} color={paint.composerAccentInk} />
-            <SizableText fontSize={12} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-              New routine
-            </SizableText>
-          </XStack>
-        </XStack>
-      </XStack>
+        {compactHeader ? tabStrip : null}
+      </YStack>
 
       {creating ? (
         <YStack p={16} gap={8} borderBottomWidth={1} style={{ backgroundColor: paint.elevated, borderBottomColor: paint.rule }}>
@@ -447,16 +484,102 @@ export function AgentsWorkspace() {
             )
           ) : tab === 'agents' ? (
             <YStack gap={10}>
+              {requestedAgent ? (
+                <YStack
+                  p={16}
+                  gap={12}
+                  rounded={12}
+                  borderWidth={1}
+                  style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                  data-testid="agent-deeplink-card"
+                >
+                  <XStack items="center" justify="space-between" flexWrap="wrap" gap={12}>
+                    <XStack items="flex-start" gap={12} minW={220} flex={1}>
+                      <YStack
+                        width={38}
+                        height={38}
+                        rounded={10}
+                        borderWidth={1}
+                        items="center"
+                        justify="center"
+                        shrink={0}
+                        style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                      >
+                        <Bot size={18} color={paint.ink} />
+                      </YStack>
+                      <YStack gap={2} minW={0} flex={1}>
+                        <SizableText fontSize={15} fontWeight="600" style={{ color: paint.ink }}>
+                          {focusedBot ? `@${focusedBot.handle}` : `@${requestedAgent}`}
+                        </SizableText>
+                        <SizableText fontSize={12} style={{ color: paint.mute }}>
+                          {focusedBot
+                            ? focusedBot.activity || 'Provisioned workspace agent'
+                            : `Not yet provisioned in this workspace. Sync the standard org roster or open chat to configure @${requestedAgent}.`}
+                        </SizableText>
+                      </YStack>
+                    </XStack>
+
+                    <XStack items="center" flexWrap="wrap" gap={8}>
+                      {focusedBot ? (
+                        <XStack
+                          {...press(async () => {
+                            const dmId = await openDmWithMember(focusedBot.id).catch(() => null)
+                            navigate(dmId ? `/chat/${dmId}` : '/chat')
+                          }, `Message @${focusedBot.handle}`)}
+                          height={30}
+                          px={12}
+                          rounded={round.pill}
+                          items="center"
+                          style={{ backgroundColor: paint.composerAccent }}
+                        >
+                          <SizableText fontSize={12} fontWeight="600" style={{ color: paint.composerAccentInk }}>
+                            {`Message @${focusedBot.handle}`}
+                          </SizableText>
+                        </XStack>
+                      ) : (
+                        <XStack
+                          {...press(() => void deployStandardRoster(activeOrgSlug || 'hanzo'), 'Sync Standard Roster')}
+                          height={30}
+                          px={12}
+                          rounded={round.pill}
+                          items="center"
+                          style={{ backgroundColor: paint.composerAccent }}
+                        >
+                          <SizableText fontSize={12} fontWeight="600" style={{ color: paint.composerAccentInk }}>
+                            {enrollingRoster ? 'Syncing…' : 'Sync Standard Roster'}
+                          </SizableText>
+                        </XStack>
+                      )}
+                      <XStack
+                        {...press(() => navigate('/agents'), 'View all agents')}
+                        height={30}
+                        px={12}
+                        rounded={round.pill}
+                        borderWidth={1}
+                        items="center"
+                        style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                        hoverStyle={{ background: paint.hover }}
+                      >
+                        <SizableText fontSize={12} fontWeight="500" style={{ color: paint.ink }}>
+                          All agents
+                        </SizableText>
+                      </XStack>
+                    </XStack>
+                  </XStack>
+                </YStack>
+              ) : null}
+
               <XStack
-                p={12}
+                p={14}
                 rounded={12}
                 borderWidth={1}
                 items="center"
                 justify="space-between"
+                flexWrap="wrap"
                 gap={12}
                 style={{ backgroundColor: paint.card, borderColor: paint.border }}
               >
-                <YStack gap={2} flex={1} minW={0}>
+                <YStack gap={2} flex={1} minW={220}>
                   <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink }}>
                     {activeOrgSlug === 'hanzo' || activeOrgSlug === 'intern'
                       ? `${activeOrgSlug} org standard agent fleet (${bots.length})`
@@ -484,7 +607,9 @@ export function AgentsWorkspace() {
                 </XStack>
               </XStack>
 
-              {bots.map((bot) => (
+              {bots.map((bot) => {
+                const isFocused = focusedBot?.id === bot.id
+                return (
                 <XStack
                   key={bot.id}
                   p={14}
@@ -492,7 +617,12 @@ export function AgentsWorkspace() {
                   borderWidth={1}
                   items="center"
                   justify="space-between"
-                  style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                  flexWrap="wrap"
+                  gap={10}
+                  style={{
+                    backgroundColor: isFocused ? paint.elevated : paint.card,
+                    borderColor: isFocused ? paint.ink : paint.border,
+                  }}
                 >
                   <XStack items="center" gap={12}>
                     <YStack width={34} height={34} rounded={10} items="center" justify="center" style={{ backgroundColor: paint.elevated, borderWidth: 1, borderColor: paint.border }}>
@@ -519,10 +649,47 @@ export function AgentsWorkspace() {
                     <SizableText fontSize={12} fontWeight="500" style={{ color: paint.ink }}>Message</SizableText>
                   </XStack>
                 </XStack>
-              ))}
+                )
+              })}
             </YStack>
           ) : tab === 'skills' ? (
             <YStack gap={10}>
+              <XStack
+                p={14}
+                rounded={12}
+                borderWidth={1}
+                items="center"
+                justify="space-between"
+                flexWrap="wrap"
+                gap={10}
+                style={{ backgroundColor: paint.card, borderColor: paint.border }}
+              >
+                <YStack gap={2} flex={1} minW={0}>
+                  <SizableText fontSize={13} fontWeight="600" style={{ color: paint.ink }}>
+                    Canonical Hanzo Skill Manifest
+                  </SizableText>
+                  <SizableText fontSize={12} style={{ color: paint.dim, fontFamily: 'var(--font-mono)' }}>
+                    {HANZO_SKILL_URL}
+                  </SizableText>
+                </YStack>
+                <a href={HANZO_SKILL_URL} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
+                  <XStack
+                    height={28}
+                    px={12}
+                    gap={6}
+                    rounded={round.pill}
+                    borderWidth={1}
+                    items="center"
+                    style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                    hoverStyle={{ background: paint.hover }}
+                  >
+                    <SizableText fontSize={12} fontWeight="500" style={{ color: paint.ink }}>
+                      Open skill.md
+                    </SizableText>
+                    <ExternalLink size={12} color={paint.mute} />
+                  </XStack>
+                </a>
+              </XStack>
               {skills.length === 0 ? (
                 <SizableText fontSize={13} style={{ color: paint.dim }}>
                   No automation templates loaded yet from `/v1/auto/templates`.

@@ -1,13 +1,16 @@
 /**
- * EVERY ADDRESS HANZO TEAM v1.1.0 ANSWERS.
+ * EVERY ADDRESS HANZO TEAM ANSWERS.
  *
  * Composes the unified 4-column Discord × Mattermost × Hanzo v8.8 `<Shell>` once
- * around every workspace stage. Default `/` lands directly on `#engineering`.
+ * around every workspace stage. Deep links (`/agents/:id`, `/docs/:id`,
+ * `/calendar`, `/mail`, `/settings/:tab`, `/admin`) resolve intentionally with
+ * zero silent bounces to `/chat`.
  */
-import { toast } from '@hanzo/ui'
+import { SizableText, toast, XStack, YStack } from '@hanzo/ui'
+import { Compass, Settings2 } from '@hanzogui/lucide-icons-2'
 import { useEffect, type ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 
 import { ToHanzoBot } from '~/bots/ToHanzoBot.tsx'
 import { Directory } from '~/chat/Directory.tsx'
@@ -15,8 +18,12 @@ import { EngineeringStage } from '~/chat/EngineeringStage.tsx'
 import { CrmScreen, RETIRED, Retired } from '~/crm/Crm'
 import { useSpace } from '~/data/space.tsx'
 import { Files } from '~/handoff/Files.tsx'
+import { openSettingsModal } from '~/settings/SettingsModal.tsx'
+import { resolveSettingsTab, type CanonicalSettingsTab } from '~/settings/settingsRoute.ts'
 import { launchPathFor, readTeamSettings } from '~/settings/preferences.ts'
+import { press } from '~/shell/press.ts'
 import { Shell } from '~/shell'
+import { paint, round } from '~/theme/theme.ts'
 import { AllProjectsScreen } from '~/tracker/ProjectsWorkspace'
 import { AgentsWorkspace } from '~/workspaces/AgentsWorkspace.tsx'
 import { CalendarWorkspace } from '~/workspaces/CalendarWorkspace.tsx'
@@ -36,6 +43,142 @@ import { WorkWorkspace } from '~/workspaces/WorkWorkspace.tsx'
 const ProjectRoot = () => {
   const { id } = useParams()
   return <Navigate to={id ? `/projects/${id}/issues` : '/projects'} replace />
+}
+
+const DocsDeepLink = () => {
+  const { id } = useParams()
+  return <Navigate to={id ? `/spaces/${encodeURIComponent(id)}` : '/spaces'} replace />
+}
+
+const SettingsDeepLink = ({ defaultTab = 'general' }: { defaultTab?: CanonicalSettingsTab }) => {
+  const { tab } = useParams()
+  const resolved = resolveSettingsTab(tab, defaultTab)
+
+  useEffect(() => {
+    openSettingsModal(resolved)
+  }, [resolved])
+
+  return (
+    <YStack flex={1} minW={0} minH={0} style={{ backgroundColor: paint.panel }} data-testid="settings-route-stage">
+      <XStack
+        height={48}
+        px={18}
+        items="center"
+        justify="space-between"
+        gap={10}
+        borderBottomWidth={1}
+        style={{ borderBottomColor: paint.rule }}
+      >
+        <XStack items="center" gap={8}>
+          <Settings2 size={15} color={paint.ink} />
+          <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
+            {defaultTab === 'access' ? 'Admin & Access' : 'Workspace Settings'}
+          </SizableText>
+        </XStack>
+        <XStack
+          {...press(() => openSettingsModal(resolved), 'Open Settings')}
+          height={28}
+          px={12}
+          rounded={round.pill}
+          borderWidth={1}
+          items="center"
+          style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+          hoverStyle={{ background: paint.hover }}
+        >
+          <SizableText fontSize={12} fontWeight="500" style={{ color: paint.ink }}>
+            Open settings
+          </SizableText>
+        </XStack>
+      </XStack>
+      <HomeWorkspace />
+    </YStack>
+  )
+}
+
+const QUICK_DESTINATIONS: ReadonlyArray<readonly [string, string]> = [
+  ['Home', '/home'],
+  ['Chat', '/chat'],
+  ['Tasks', '/issues'],
+  ['Docs', '/spaces'],
+  ['Agents', '/agents'],
+  ['Calendar', '/calendar'],
+  ['Mail', '/mail'],
+  ['Settings', '/settings'],
+]
+
+const WorkspaceNotFound = () => {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+
+  return (
+    <YStack
+      flex={1}
+      minW={0}
+      minH={0}
+      items="center"
+      justify="center"
+      px={24}
+      py={32}
+      style={{ backgroundColor: paint.panel }}
+      data-testid="workspace-not-found"
+    >
+      <YStack
+        width="100%"
+        maxW={480}
+        p={24}
+        gap={14}
+        rounded={14}
+        borderWidth={1}
+        items="center"
+        style={{ backgroundColor: paint.card, borderColor: paint.border }}
+      >
+        <YStack
+          width={38}
+          height={38}
+          rounded={10}
+          borderWidth={1}
+          items="center"
+          justify="center"
+          style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+        >
+          <Compass size={18} color={paint.ink} />
+        </YStack>
+        <YStack gap={6} items="center">
+          <SizableText fontSize={16} fontWeight="600" style={{ color: paint.ink, textAlign: 'center' }}>
+            Workspace route not found
+          </SizableText>
+          <SizableText
+            fontSize={12.5}
+            style={{ color: paint.mute, fontFamily: 'var(--font-mono)', textAlign: 'center', wordBreak: 'break-all' }}
+          >
+            {pathname}
+          </SizableText>
+          <SizableText fontSize={13} lineHeight={20} style={{ color: paint.dim, textAlign: 'center' }}>
+            This link does not match a workspace section. Choose a destination below to continue.
+          </SizableText>
+        </YStack>
+        <XStack flexWrap="wrap" justify="center" gap={8} pt={4}>
+          {QUICK_DESTINATIONS.map(([label, path]) => (
+            <XStack
+              key={path}
+              {...press(() => navigate(path), `Go to ${label}`)}
+              height={30}
+              px={12}
+              rounded={round.pill}
+              borderWidth={1}
+              items="center"
+              style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+              hoverStyle={{ background: paint.hover }}
+            >
+              <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.ink }}>
+                {label}
+              </SizableText>
+            </XStack>
+          ))}
+        </XStack>
+      </YStack>
+    </YStack>
+  )
 }
 
 const Landing = () => <Navigate to={launchPathFor(readTeamSettings().defaultLaunchView)} replace />
@@ -86,9 +229,16 @@ export const routes: RouteObject[] = [
   { path: '/canvas', element: stage(<CanvasWorkspace />) },
   { path: '/files', element: stage(<Files />) },
   { path: '/docs', element: <Navigate to="/spaces" replace /> },
+  { path: '/docs/:id', element: <DocsDeepLink /> },
   { path: '/calendar', element: stage(<CalendarWorkspace />) },
   { path: '/cal', element: <Navigate to="/calendar" replace /> },
   { path: '/memory', element: stage(<MemoryWorkspace />) },
+
+  // Settings & Admin Deep Links
+  { path: '/settings', element: stage(<SettingsDeepLink defaultTab="general" />) },
+  { path: '/settings/:tab', element: stage(<SettingsDeepLink defaultTab="general" />) },
+  { path: '/admin', element: stage(<SettingsDeepLink defaultTab="access" />) },
+  { path: '/admin/:tab', element: stage(<SettingsDeepLink defaultTab="access" />) },
 
   // Discord × Mattermost Channels & DMs
   { path: '/chat', element: stage(<EngineeringStage />) },
@@ -115,5 +265,5 @@ export const routes: RouteObject[] = [
   { path: '/crm/:tab/:id', element: stage(<CrmScreen />) },
 
   { path: '/people', element: stage(<Directory />) },
-  { path: '*', element: <Navigate to="/chat" replace /> },
+  { path: '*', element: stage(<WorkspaceNotFound />) },
 ]

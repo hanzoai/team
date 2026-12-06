@@ -25,6 +25,7 @@ import { useWidth } from '~/shell/useWidth.ts'
 import { AppearancePanel } from './AppearancePanel.tsx'
 import { billingUrl, useTeamSettings } from './preferences.ts'
 import { getTauriInvoke, KbdBadge } from './settingsPrimitives.tsx'
+import { resolveSettingsTab, type CanonicalSettingsTab, type SettingsTab } from './settingsRoute.ts'
 import { AboutPanel, BridgesPanel, McpZapPanel, SharingAccessPanel } from './SystemPanels.tsx'
 import {
   ChatThreadsPanel,
@@ -36,42 +37,12 @@ import {
   VoiceOfficePanel,
 } from './WorkplacePanels.tsx'
 
-export type CanonicalSettingsTab =
-  | 'general'
-  | 'appearance'
-  | 'chat'
-  | 'voice'
-  | 'keybindings'
-  | 'models'
-  | 'standups'
-  | 'devices'
-  | 'bridges'
-  | 'mcp'
-  | 'access'
-  | 'about'
-
-export type SettingsTab =
-  | CanonicalSettingsTab
-  | 'account'
-  | 'notifications'
-  | 'node'
-  | 'ai'
+export { resolveSettingsTab, type CanonicalSettingsTab, type SettingsTab }
 
 export type DockIconMode = 'branded' | 'minimal'
 
 function normalizeSettingsTab(tab: SettingsTab): CanonicalSettingsTab {
-  switch (tab) {
-    case 'account':
-      return 'access'
-    case 'notifications':
-      return 'general'
-    case 'node':
-      return 'mcp'
-    case 'ai':
-      return 'models'
-    default:
-      return tab
-  }
+  return resolveSettingsTab(tab, 'general')
 }
 
 type ModalListener = (tab: CanonicalSettingsTab | null) => void
@@ -219,6 +190,7 @@ export function SettingsModal(props: {
   useEffect(() => {
     const fn: ModalListener = (next) => setTab(next)
     modalListeners.add(fn)
+    if (activeModalTab !== null) setTab(activeModalTab)
     if (typeof window !== 'undefined') {
       ;(window as unknown as { __HANZO_OPEN_SETTINGS__?: typeof openSettingsModal }).__HANZO_OPEN_SETTINGS__ =
         openSettingsModal
