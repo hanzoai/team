@@ -17,6 +17,7 @@ import {
 import { gap, paint, round, rung } from '~/theme/theme.ts'
 
 import { Callback } from './Callback.tsx'
+import { enrolFailure } from './enrol.ts'
 import { cart, START } from './start.ts'
 import { TeamCheckoutLinks } from './TeamCheckoutLinks.tsx'
 import { TeamLanding } from './TeamLanding.tsx'
@@ -224,7 +225,7 @@ const safeSet = (k: string, v: string | null) => {
 
 export const AuthGate = ({ children }: { children: ReactNode }) => {
   const { standing: session, who, guest, depart, leave } = useSession()
-  const { standing: space, refusal, enrolNow, enrolment } = useSpace()
+  const { standing: space, refusal, enrolNow } = useSpace()
   const [enrolling, setEnrolling] = useState(false)
   const [autoFallback, setAutoFallback] = useState(false)
 
@@ -255,13 +256,10 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
     safeSet(ENROL_TRIED, '1')
     setEnrolling(true)
     void enrolNow().then((ok) => {
-      if (!ok && !navigator.webdriver) window.location.replace(enrolment)
-      else {
-        setEnrolling(false)
-        if (!ok) setAutoFallback(true)
-      }
+      setEnrolling(false)
+      if (!ok) setAutoFallback(true)
     })
-  }, [session, guest, space, enrolNow, enrolment])
+  }, [session, guest, space, enrolNow])
 
   if (window.location.pathname === CALLBACK) return <Callback />
   if (window.location.pathname === '/landing' || window.location.pathname === '/welcome') return <TeamLanding />
@@ -277,10 +275,7 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
   const runEnrol = () => {
     safeSet(ENROL_TRIED, null)
     setEnrolling(true)
-    void enrolNow().then((ok) => {
-      if (!ok) window.location.assign(enrolment)
-      else setEnrolling(false)
-    })
+    void enrolNow().then(() => setEnrolling(false))
   }
 
   if (space === 'stranger') {
@@ -298,6 +293,11 @@ export const AuthGate = ({ children }: { children: ReactNode }) => {
           onPrimary={runEnrol}
           onSwitch={() => void depart('another')}
         />
+        {enrolling ? null : (
+          <SizableText role="alert" size={rung.body} color={paint.alert} style={{ textAlign: 'center' }}>
+            {enrolFailure(refusal)}
+          </SizableText>
+        )}
       </Word>
     )
   }
