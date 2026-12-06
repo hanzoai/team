@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { BrowserRouter, useRoutes } from 'react-router'
+import { BrowserRouter, useLocation, useRoutes } from 'react-router'
 import { Hanzo, Toaster, TooltipProvider } from '@hanzo/ui'
 import { Consent } from '@hanzo/ui/consent'
 import { iam } from '~/data/iam.ts'
@@ -8,6 +8,7 @@ import { Space } from '~/data/space.tsx'
 import { routes } from '~/routes'
 import { AuthGate } from '~/login/Login.tsx'
 import { Serve } from '~/serve.tsx'
+import { titleFor } from '~/title.ts'
 import { WorkspaceBridge } from '~/workspace/WorkspaceBridge.tsx'
 import {
   applyTeamSettingsToDocument,
@@ -16,7 +17,13 @@ import {
   useHanzoPreferences,
 } from '~/settings/preferences.ts'
 
-const Routed = () => useRoutes(routes)
+const Routed = () => {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = titleFor(pathname)
+  }, [pathname])
+  return useRoutes(routes)
+}
 
 /** How long a hint waits before it appears, everywhere. ONE provider, so the
  *  product cannot have two hover speeds depending on which subtree the pointer

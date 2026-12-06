@@ -52,7 +52,7 @@ export const surfaceAt = (pathname: string): Surface | undefined =>
       (s.id === 'home' && (pathname === '/overview' || pathname.startsWith('/overview/'))) ||
       (s.id === 'chat' && (pathname === '/threads' || pathname.startsWith('/threads/'))) ||
       (s.id === 'calls' && (pathname === '/office' || pathname.startsWith('/office/'))) ||
-      (s.id === 'spaces' && (pathname === '/canvas' || pathname.startsWith('/canvas/') || pathname === '/studio' || pathname.startsWith('/studio/'))) ||
+      (s.id === 'spaces' && (pathname === '/docs' || pathname.startsWith('/docs/') || pathname === '/canvas' || pathname.startsWith('/canvas/') || pathname === '/studio' || pathname.startsWith('/studio/'))) ||
       (s.id === 'calendar' && (pathname === '/cal' || pathname.startsWith('/cal/'))) ||
       (s.id === 'tracker' &&
         (pathname === '/mine' ||

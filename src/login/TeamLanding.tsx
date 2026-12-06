@@ -36,6 +36,7 @@ import { paint, round } from '~/theme/theme.ts'
 import { setAppearanceMode } from '~/workspace/store.ts'
 import {
   ALL_NAV_ITEMS,
+  HANZO_SKILL_URL,
   MAIN_BENEFITS,
   MORE_FEATURES,
   SHOWCASE_TABS,
@@ -44,6 +45,7 @@ import {
   type NavFeature,
 } from './landingData.ts'
 import { GetTheApp } from './GetTheApp.tsx'
+import { SkillQuickstartCard } from './SkillQuickstartCard.tsx'
 import { START } from './start.ts'
 
 const SITE = 'https://hanzo.ai'
@@ -790,6 +792,8 @@ export function TeamLanding() {
               {activeCaptionBody}
             </SizableText>
           </YStack>
+
+          <SkillQuickstartCard />
         </YStack>
 
         {/* RIGHT RAIL: Sticky Sign Up, Demo, Downloads & Links */}
@@ -892,7 +896,7 @@ export function TeamLanding() {
                   ['Hanzo App', 'https://hanzo.app'],
                   ['Hanzo Bot', 'https://hanzo.bot'],
                   ['Hanzo Cloud', 'https://cloud.hanzo.ai'],
-                  ['Hanzo IAM', 'https://hanzo.ai'],
+                  ['Hanzo Skills', HANZO_SKILL_URL],
                   ['Documentation', 'https://docs.hanzo.team'],
                 ]}
               />
