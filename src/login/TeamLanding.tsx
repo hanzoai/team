@@ -4,7 +4,7 @@
  * 3-column obsidian editorial layout:
  * - Left sticky navigation rail (`Search ⌘F`, theme toggle, Home, Wall of love,
  *   Top features, Main benefits, More features)
- * - Center display hero ("The ultimate software suite."), dual pill CTAs,
+ * - Center display hero ("Multiplayer for superintelligence."), dual pill CTAs,
  *   interactive purple-violet framed showcase cycling through real Hanzo Team
  *   screenshots, authentic Hanzo trust bar, and live feature detail cards
  * - Right sticky action & downloads rail (`Sign Up →`, `Book a demo`, Downloads, Links)
@@ -137,7 +137,7 @@ export function TeamLanding() {
   // sign-in card stands beside it (signed out and wide enough); the right rail then stays out of the way.
   const signUpCta = (
     <XStack
-      {...press(startSignUp, 'Sign Up')}
+      {...press(startSignUp, 'Join the game')}
       height={40}
       px={18}
       gap={7}
@@ -151,7 +151,7 @@ export function TeamLanding() {
       data-testid="landing-signup-cta"
     >
       <SizableText fontSize={13.5} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-        Sign Up
+        Join the game
       </SizableText>
       <ArrowRight size={14} color={paint.composerAccentInk} />
     </XStack>
@@ -317,7 +317,7 @@ export function TeamLanding() {
             </a>
             {!showRails ? (
               <XStack
-                {...press(startSignUp, 'Sign Up')}
+                {...press(startSignUp, 'Join the game')}
                 height={32}
                 px={14}
                 gap={5}
@@ -326,7 +326,7 @@ export function TeamLanding() {
                 style={{ backgroundColor: paint.composerAccent }}
               >
                 <SizableText fontSize={12.5} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-                  Get Hanzo
+                  Join the game
                 </SizableText>
               </XStack>
             ) : null}
@@ -497,7 +497,7 @@ export function TeamLanding() {
               }}
               data-testid="landing-hero-title"
             >
-              The ultimate software suite.
+              Multiplayer for superintelligence.
             </SizableText>
 
             <SizableText
@@ -509,11 +509,20 @@ export function TeamLanding() {
                 maxWidth: 540,
               }}
             >
-              Hanzo Team replaces 27+ apps with a cohesive, fast, open source workspace for your whole company.
+              Intelligence is no longer single-player.
+            </SizableText>
+
+            <SizableText fontSize={17} lineHeight={26} style={{ color: paint.ink, textAlign: split ? 'left' : 'center' }}>
+              Every model. Every agent. Every human.
+            </SizableText>
+
+            <SizableText fontSize={17} lineHeight={26} style={{ color: paint.mute, textAlign: split ? 'left' : 'center' }}>
+              One shared world.
             </SizableText>
 
             {split ? (
               <YStack gap={22} pt={10} width="100%" items="flex-start" data-testid="landing-hero-actions">
+                {signUpCta}
                 {demoCta}
                 <GetTheApp />
               </YStack>
@@ -522,7 +531,7 @@ export function TeamLanding() {
             {signedOut ? null : (
             <XStack items="center" justify="center" flexWrap="wrap" gap={12} pt={6}>
               <XStack
-                {...press(startSignUp, 'Get Hanzo')}
+                {...press(startSignUp, 'Join the game')}
                 height={42}
                 px={26}
                 rounded={round.pill}
@@ -535,7 +544,7 @@ export function TeamLanding() {
                 data-testid="landing-get-hanzo-cta"
               >
                 <SizableText fontSize={14} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-                  Get Hanzo
+                  Join the game
                 </SizableText>
               </XStack>
 
@@ -582,6 +591,7 @@ export function TeamLanding() {
           {/* Narrow: the same actions, centred under the card. */}
           {signedOut && !split ? (
             <YStack width="100%" items="center" gap={20} pt={4} data-testid="landing-hero-actions">
+              {signUpCta}
               {demoCta}
               <GetTheApp center />
             </YStack>
@@ -858,7 +868,7 @@ export function TeamLanding() {
                 </SizableText>
               </XStack>
               <SizableText fontSize={12.5} lineHeight={19} style={{ color: paint.dim }}>
-                One open-source obsidian workspace unifying email, chat, tasks, docs, creative studio, calls, CRM, and AI agents on Hanzo Cloud.
+                The product: Multiplayer for superintelligence. One open-source workspace for humans and AI agents, unifying email, chat, tasks, docs, creative studio, calls, and CRM on Hanzo Cloud.
               </SizableText>
               <SizableText fontSize={11.5} style={{ color: paint.dim }}>
                 © 2026 Hanzo AI Inc. · Techstars &apos;17
