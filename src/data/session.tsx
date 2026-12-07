@@ -32,8 +32,19 @@ import {
   type ReactNode,
 } from 'react'
 
-import { v1 } from './api.ts'
-import { away, hinted, logout, loopback, silentRefusal, type How, type Way } from './away.ts'
+import { cloudOrigin } from './api.ts'
+import {
+  away,
+  hinted,
+  logout,
+  loopback,
+  revokeUrl,
+  silentRefusal,
+  stripSignin,
+  wantsSignin,
+  type How,
+  type Way,
+} from './away.ts'
 import { brand, clientId } from './brand.ts'
 import { isDesktopApp } from './desktop.ts'
 import { ACCESS, follow, home } from './follow.ts'
@@ -253,6 +264,21 @@ export const Session = ({ children }: { children: ReactNode }) => {
       } catch {
         /* ignore */
       }
+      // Explicit cross-site handoff (`https://hanzo.team/?signin` from @hanzo/app):
+      // strip the flag so Back/reload doesn't loop, then start the OAuth trip to hanzo.ai.
+      if (wantsSignin(window.location.search)) {
+        const provider = new URLSearchParams(window.location.search).get('provider')
+        const cleaned = stripSignin(window.location.pathname, window.location.search)
+        try {
+          window.history.replaceState(null, '', cleaned)
+          sessionStorage.setItem(BACK, cleaned)
+          const own = await iam().getSigninUrl()
+          window.location.replace(away(own, 'login', provider))
+          return
+        } catch {
+          // Fall through to signed-out landing if storage or PKCE setup is unavailable.
+        }
+      }
       // Stay cleanly on the signed-out landing/login view without an automatic
       // `prompt=none` bounce redirect (which triggers Firefox bounce-tracker
       // warnings and `/auth/callback/?error=login_required` loops). Sign-in
@@ -391,9 +417,10 @@ export const Session = ({ children }: { children: ReactNode }) => {
     drop()
     void (async () => {
       try {
+        const revokeEndpoint = revokeUrl({ isDev: Boolean(import.meta.env?.DEV), cloudOrigin })
         const revoke = async (token: string | null, hint: string) => {
           if (!token) return
-          await fetch(v1('iam/oauth/revoke'), {
+          await fetch(revokeEndpoint, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',

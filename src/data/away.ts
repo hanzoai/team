@@ -124,3 +124,33 @@ export const logout = (issuer: string, clientId: string, origin: string): string
   })
   return `${issuer.replace(/\/+$/, '')}/v1/iam/oauth/logout?${ask}`
 }
+
+/**
+ * Whether the landing URL asks to start sign-in immediately on arrival
+ * (e.g. `https://hanzo.team/?signin`, linked from `@hanzo/app`'s `ENTRY`).
+ */
+export const wantsSignin = (search: string): boolean => {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+  if (!params.has('signin')) return false
+  const val = (params.get('signin') ?? '').trim().toLowerCase()
+  return val !== '0' && val !== 'false'
+}
+
+/** Remove `signin` from the current URL so Back/reload does not re-trigger the handoff. */
+export const stripSignin = (pathname: string, search: string): string => {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+  params.delete('signin')
+  const qs = params.toString()
+  return qs ? `${pathname}?${qs}` : pathname
+}
+
+/**
+ * RFC 7009 token revocation URL for IAM sign-out.
+ * Always targets IAM (relative `/v1/iam/oauth/revoke` under Vite dev proxy,
+ * otherwise the cloud API origin) — never local `hanzod` (`127.0.0.1:3690`).
+ */
+export const revokeUrl = (opts?: { isDev?: boolean; cloudOrigin?: string }): string => {
+  if (opts?.isDev) return '/v1/iam/oauth/revoke'
+  const base = (opts?.cloudOrigin ?? 'https://api.hanzo.ai').replace(/\/+$/, '')
+  return `${base}/v1/iam/oauth/revoke`
+}
