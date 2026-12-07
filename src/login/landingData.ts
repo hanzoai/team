@@ -16,29 +16,12 @@ import {
   Users,
 } from '@hanzogui/lucide-icons-2'
 
+import { SHOTS } from './shots.ts'
+
 /** Canonical verified live skill manifest URL for Hanzo agents & CLI workflows. */
 export const HANZO_SKILL_URL = 'https://hanzoskills.com/hanzo.md'
 
 export type Glyph = typeof Mail
-
-/** A product picture. `demo` marks a shot whose rows are sample data. */
-export type Shot = { src: string; alt: string; demo: boolean }
-
-const shot = (name: string, alt: string, demo = true): Shot => ({ src: `/landing/${name}.png`, alt, demo })
-
-export const SHOTS = {
-  home: shot('home', 'The Team home: one prompt bar over an empty workspace', false),
-  chat: shot('chat', 'A Team channel with people and agents'),
-  mail: shot('mail', 'The Team mail view'),
-  tasks: shot('tasks', 'The Team task board'),
-  docs: shot('docs', 'A Team doc'),
-  calendar: shot('calendar', 'The Team calendar'),
-  calls: shot('calls', 'The Team calls view'),
-  agents: shot('agents', 'The Team agents and routines view'),
-  crm: shot('crm', 'The Team CRM'),
-  sheets: shot('sheets', 'A Team spreadsheet'),
-  canvas: shot('canvas', 'The Team canvas'),
-} as const
 
 export type Fact = { icon: Glyph; name: string; line: string }
 

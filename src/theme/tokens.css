@@ -482,3 +482,9 @@ html[data-desktop='true']:not([data-maximized='true']) #root::after {
   scrollbar-width: thin;
   scrollbar-color: var(--team-scrollbar-thumb) var(--team-scrollbar-track);
 }
+
+/* ——— Landing captures: the one matching the page's theme class shows (src/login/TeamLanding.tsx) ——— */
+html.dark [data-shot='light'],
+html:not(.dark) [data-shot='dark'] {
+  display: none;
+}

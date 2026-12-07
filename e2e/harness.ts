@@ -286,8 +286,11 @@ export async function setupContractHarness(page: Page, options: HarnessOptions =
     })
   })
 
-  // Intercept IAM userinfo
-  await page.route(/https:\/\/hanzo\.id\/.*/, async (route) => {
+  // Intercept IAM discovery and userinfo at the issuer (src/data/brand.ts).
+  await page.route(/^https:\/\/hanzo\.ai\/\.well-known\/openid-configuration$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ userinfo_endpoint: 'https://hanzo.ai/v1/iam/oauth/userinfo' }) }),
+  )
+  await page.route(/^https:\/\/hanzo\.(id|ai)\/v1\/iam\//, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

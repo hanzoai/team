@@ -33,11 +33,10 @@ import {
   GRID,
   HANZO_SKILL_URL,
   MAIL_FACTS,
-  SHOTS,
   type Fact,
-  type Shot,
 } from './landingData.ts'
 import { useReveal } from './reveal.tsx'
+import { SHOTS, shotSrc, type Shot } from './shots.ts'
 import { START } from './start.ts'
 
 const SITE = 'https://hanzo.ai'
@@ -67,8 +66,8 @@ const Said = ({ ink, grey }: { ink: string; grey?: string }) => (
 )
 
 /**
- * The product, edge to edge in its pane. The bottom tenth of each capture is the cookie notice
- * it was taken under, so the picture is drawn a tenth taller than its box and the box clips it.
+ * The product, edge to edge in its pane. Both captures are in the page; the theme class on
+ * `<html>` hides the other one (tokens.css), and a hidden lazy image is never fetched.
  */
 const Picture = ({ shot, focus = 'left top', inset = false }: { shot: Shot; focus?: string; inset?: boolean }) => (
   <div
@@ -83,17 +82,19 @@ const Picture = ({ shot, focus = 'left top', inset = false }: { shot: Shot; focu
       borderRadius: inset ? 12 : undefined,
     }}
   >
-    <img
-      src={shot.src}
-      alt={shot.alt}
-      loading="lazy"
-      style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '112%', objectFit: 'cover', objectPosition: focus }}
-    />
-    {shot.demo ? (
-      <Chip position="absolute" t={12} l={12} px={12} bg="$background">
-        Demo
-      </Chip>
-    ) : null}
+    {(['light', 'dark'] as const).map((theme) => (
+      <img
+        key={theme}
+        data-shot={theme}
+        src={shotSrc(shot, theme)}
+        alt={shot.alt}
+        loading="lazy"
+        style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: focus }}
+      />
+    ))}
+    <Chip position="absolute" t={12} l={12} px={12} bg="$background">
+      Demo
+    </Chip>
   </div>
 )
 
