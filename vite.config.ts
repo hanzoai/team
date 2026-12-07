@@ -1,3 +1,4 @@
+import { bootScript } from '@hanzo/appearance/state'
 import { hanzo } from '@hanzo/vite'
 import react from '@vitejs/plugin-react'
 
@@ -163,6 +164,16 @@ const fallback = {
 }
 
 /**
+ * The theme, before anything paints. `index.html` carries `%HANZO_APPEARANCE%`
+ * and this is the one place it becomes @hanzo/appearance's own head script:
+ * a device that has chosen nothing follows its own light or dark.
+ */
+const appearance = {
+  name: 'appearance',
+  transformIndexHtml: (html: string) => html.replace('%HANZO_APPEARANCE%', () => bootScript({ base: { theme: 'system' } })),
+}
+
+/**
  * The dev proxy, and it is load-bearing rather than a convenience.
  *
  * `src/data` addresses `/v1` relatively so that no module in this app learns an
@@ -176,7 +187,7 @@ const API = process.env.HANZO_API_ORIGIN || 'https://api.hanzo.ai'
 
 const config = hanzo(
   {
-    plugins: [react(), fallback],
+    plugins: [react(), appearance, fallback],
     server: {
       port: 3095,
       // Reachable by LAN name in dev; vite 8 refuses an unlisted Host by

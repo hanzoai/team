@@ -212,15 +212,6 @@
   --team-urgent: var(--team-alert);
   --team-modal-glow: radial-gradient(circle at 50% 42%, rgba(120, 128, 170, 0.16) 0%, rgba(18, 18, 18, 0) 70%);
   --team-modal-shadow: 0 24px 80px rgba(0, 0, 0, 0.58);
-  --team-landing-bg: #050506;
-  --team-landing-stage-bg: #0a0b0e;
-  --team-landing-hero-gradient:
-    radial-gradient(120% 90% at 50% 18%, rgba(255, 255, 255, 0.09) 0%, rgba(0, 0, 0, 0.52) 72%, rgba(0, 0, 0, 0.88) 100%),
-    radial-gradient(rgba(255, 255, 255, 0.2) 1.15px, transparent 1.15px);
-  --team-landing-cta-glow: 0 0 28px rgba(255, 255, 255, 0.18);
-  --team-landing-tab-bg: rgba(10, 10, 13, 0.84);
-  --team-landing-tab-border: rgba(255, 255, 255, 0.16);
-  --team-landing-window-shadow: 0 28px 80px rgba(0, 0, 0, 0.78);
   --team-display-font: var(--hanzo-sans, "Zen", -apple-system, BlinkMacSystemFont, "Inter", sans-serif);
 }
 
@@ -490,4 +481,10 @@ html[data-desktop='true']:not([data-maximized='true']) #root::after {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--team-scrollbar-thumb) var(--team-scrollbar-track);
+}
+
+/* ——— Landing captures: the one matching the page's theme class shows (src/login/TeamLanding.tsx) ——— */
+html.dark [data-shot='light'],
+html:not(.dark) [data-shot='dark'] {
+  display: none;
 }

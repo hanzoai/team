@@ -13,6 +13,7 @@ import { WorkspaceBridge } from '~/workspace/WorkspaceBridge.tsx'
 import {
   applyTeamSettingsToDocument,
   readTeamSettings,
+  releaseAutoDark,
   syncAccountAppearance,
   useHanzoPreferences,
 } from '~/settings/preferences.ts'
@@ -33,14 +34,18 @@ const HINT = 200
 const AppearanceBridge = () => {
   const { effectiveTheme } = useHanzoPreferences()
   useEffect(() => {
+    releaseAutoDark()
     applyTeamSettingsToDocument(readTeamSettings())
     void syncAccountAppearance(iam().getAccessToken())
   }, [])
   return <Toaster theme={effectiveTheme} position="top-center" />
 }
 
+/** A device that has chosen nothing follows its own light or dark; a saved choice wins. */
+const APPEARANCE = { install: { theme: 'system' } } as const
+
 export const App = () => (
-  <Hanzo>
+  <Hanzo appearance={APPEARANCE}>
     <TooltipProvider delay={HINT}>
       <Session>
         <Space>

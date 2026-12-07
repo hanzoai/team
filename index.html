@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark" data-theme="dark" data-appearance="zen" style="color-scheme:dark">
+<html lang="en" data-appearance="zen">
   <head>
     <meta charset="utf-8" />
     <base href="/" />
@@ -35,19 +35,17 @@
       content="Intelligence is no longer single-player. Every model. Every agent. Every human. One shared world."
     />
     <meta name="twitter:image" content="https://hanzo.ai/og/team.png" />
+    <!-- The theme, before anything paints: @hanzo/appearance replays the saved choice, else follows the device. -->
+    <script>%HANZO_APPEARANCE%</script>
     <script>
       ;(function () {
         try {
+          var root = document.documentElement
+          var light = root.classList.contains('light')
+          root.dataset.theme = light ? 'light' : 'dark'
+          root.dataset.appearance = localStorage.getItem('hanzo.team.appearance_mode') || (light ? 'light' : 'zen')
           var raw = localStorage.getItem('hanzo.appearance')
           var parsed = raw ? JSON.parse(raw) : null
-          var pref = parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system') ? parsed.theme : 'dark'
-          var resolved = pref === 'light' ? 'light' : pref === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : 'dark'
-          var root = document.documentElement
-          root.dataset.theme = resolved
-          root.classList.toggle('dark', resolved === 'dark')
-          root.classList.toggle('light', resolved === 'light')
-          var mode = localStorage.getItem('hanzo.team.appearance_mode') || (resolved === 'light' ? 'light' : 'zen')
-          root.dataset.appearance = mode
           if (parsed && (parsed.font === 'compact' || parsed.font === 'default' || parsed.font === 'large')) {
             root.style.setProperty('--hanzo-font-scale', parsed.font === 'compact' ? '0.92' : parsed.font === 'large' ? '1.08' : '1')
           }

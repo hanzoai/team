@@ -166,8 +166,9 @@ test('mobile viewport (390x844) /office collapses right elevator pane so main st
   await ctx.close()
 })
 
-test('unauthenticated /login renders Zen near-black (#090909) with zero seeded demo data', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+test('unauthenticated /login on a dark device renders Zen near-black (#090909) with zero seeded demo data', async ({ browser }) => {
+  // The page follows the device now; this contract is the dark one.
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
   const page = await ctx.newPage()
 
   await page.goto('/login?from=logout', { waitUntil: 'domcontentloaded' })

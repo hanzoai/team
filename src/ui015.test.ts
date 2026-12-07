@@ -11,7 +11,6 @@ const INDEX_HTML = readFileSync(join(ROOT, 'index.html'), 'utf8')
 const ROUTES_SRC = readFileSync(join(ROOT, 'src/routes.tsx'), 'utf8')
 const LANDING_DATA_SRC = readFileSync(join(ROOT, 'src/login/landingData.ts'), 'utf8')
 const LANDING_SRC = readFileSync(join(ROOT, 'src/login/TeamLanding.tsx'), 'utf8')
-const SKILL_CARD_SRC = readFileSync(join(ROOT, 'src/login/SkillQuickstartCard.tsx'), 'utf8')
 const AGENTS_SRC = readFileSync(join(ROOT, 'src/workspaces/AgentsWorkspace.tsx'), 'utf8')
 
 function walkSourceFiles(dir: string): string[] {
@@ -57,9 +56,6 @@ test('canonical skill CTA points to live https://hanzoskills.com/hanzo.md and ze
     LANDING_DATA_SRC.includes("HANZO_SKILL_URL = 'https://hanzoskills.com/hanzo.md'"),
     'HANZO_SKILL_URL must point to live https://hanzoskills.com/hanzo.md',
   )
-  assert.ok(LANDING_SRC.includes('SkillQuickstartCard'), 'TeamLanding must mount SkillQuickstartCard')
-  assert.ok(SKILL_CARD_SRC.includes('TEAM_SKILL_PROMPT'), 'SkillQuickstartCard must render TEAM_SKILL_PROMPT')
-  assert.ok(SKILL_CARD_SRC.includes('HANZO_SKILL_URL'), 'SkillQuickstartCard must link HANZO_SKILL_URL')
   assert.ok(LANDING_SRC.includes('HANZO_SKILL_URL'), 'TeamLanding must link HANZO_SKILL_URL')
   assert.ok(AGENTS_SRC.includes('HANZO_SKILL_URL'), 'AgentsWorkspace must surface HANZO_SKILL_URL')
 
