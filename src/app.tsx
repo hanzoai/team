@@ -13,6 +13,7 @@ import { WorkspaceBridge } from '~/workspace/WorkspaceBridge.tsx'
 import {
   applyTeamSettingsToDocument,
   readTeamSettings,
+  releaseAutoDark,
   syncAccountAppearance,
   useHanzoPreferences,
 } from '~/settings/preferences.ts'
@@ -33,6 +34,7 @@ const HINT = 200
 const AppearanceBridge = () => {
   const { effectiveTheme } = useHanzoPreferences()
   useEffect(() => {
+    releaseAutoDark()
     applyTeamSettingsToDocument(readTeamSettings())
     void syncAccountAppearance(iam().getAccessToken())
   }, [])

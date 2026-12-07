@@ -1,4 +1,4 @@
-import { apply } from '@hanzo/appearance/state'
+import { CHANGE } from '@hanzo/appearance/state'
 import { useEffect, useState } from 'react'
 
 import { v1 } from '../data/api.ts'
@@ -475,9 +475,8 @@ export function applyTeamSettingsToDocument(settings: HanzoTeamSettings): 'light
   root.dataset.messageDensity = settings.messageDensity
   root.dataset.chatWidth = settings.chatWidth
   root.dataset.customContrast = settings.appearanceContrast !== 100 ? 'true' : 'false'
-  // @hanzo/appearance paints the theme classes and colour-scheme, follows the device while the
-  // choice is `system`, and keeps what the head script replays before the next first paint.
-  apply({ theme: settings.themePreset === 'zen-light' ? 'light' : settings.colorMode }, root)
+  // The theme classes, colour-scheme and the first-paint replay belong to `<Hanzo appearance>`
+  // alone: it resolves the whole saved preference. Writing a theme here would drop the rest.
 
   root.style.setProperty('--team-contrast', `${settings.appearanceContrast}%`)
   root.style.setProperty('--team-solidness', (settings.surfaceSolidness / 100).toFixed(2))
@@ -551,13 +550,15 @@ export function writeTeamSettings(patch: Partial<HanzoTeamSettings>): HanzoTeamS
         HANZO_APPEARANCE_KEY,
         JSON.stringify({
           ...prevApp,
-          theme: next.colorMode,
+          theme: next.themePreset === 'zen-light' ? 'light' : next.colorMode,
           density: next.messageDensity === 'compact' ? 'compact' : 'default',
         }),
       )
     } catch {
       // ignore storage quota errors
     }
+    // Same-tab writes raise no `storage` event; this is how the appearance owner repaints.
+    window.dispatchEvent(new Event(CHANGE))
   }
   applyTeamSettingsToDocument(next)
   emit()
@@ -566,6 +567,26 @@ export function writeTeamSettings(patch: Partial<HanzoTeamSettings>): HanzoTeamS
 
 export function resetTeamSetting<K extends keyof HanzoTeamSettings>(key: K): HanzoTeamSettings {
   return writeTeamSettings({ [key]: DEFAULT_TEAM_SETTINGS[key] } as Partial<HanzoTeamSettings>)
+}
+
+/**
+ * Before the device default, the account sync merged the old default theme `dark` into storage,
+ * so those people look like they chose dark. A real choice is made in Team settings, which always
+ * saves `hanzo.team.settings.v1`; a stored `dark` with no such key was never chosen here.
+ */
+export function releaseAutoDark(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const store = window.localStorage
+    if (store.getItem(HANZO_TEAM_SETTINGS_KEY) !== null) return
+    const raw = store.getItem(HANZO_APPEARANCE_KEY)
+    const saved = raw ? JSON.parse(raw) : null
+    if (!saved || saved.theme !== 'dark') return
+    store.setItem(HANZO_APPEARANCE_KEY, JSON.stringify({ ...saved, theme: 'system' }))
+    window.dispatchEvent(new Event(CHANGE))
+  } catch {
+    // unreadable storage: nothing to release
+  }
 }
 
 /**

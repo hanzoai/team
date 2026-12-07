@@ -22,7 +22,10 @@ import {
   resolveEffectiveTheme,
   parseChatPreferences,
   parseTeamSettings,
+  releaseAutoDark,
   sidebarWidthPxFor,
+  applyTeamSettingsToDocument,
+  writeTeamSettings,
   syncAccountAppearance,
 } from './preferences.ts'
 
@@ -226,4 +229,84 @@ test('index.html paints no theme of its own: @hanzo/appearance does, before firs
   const html = readFileSync(join(fileURLToPath(new URL('../../', import.meta.url)), 'index.html'), 'utf8')
   assert.ok(html.includes('%HANZO_APPEARANCE%'), 'the head script is the appearance boot script')
   assert.doesNotMatch(html, /<html[^>]*(class="dark"|data-theme="dark"|color-scheme:dark)/)
+})
+
+/** A browser with a real-enough document: the root keeps its inline properties and attributes. */
+function inBrowser(scheme: 'light' | 'dark', saved: Record<string, string>, run: (b: Browser) => void) {
+  const store = { ...saved }
+  const props = new Map<string, string>()
+  const events: string[] = []
+  const root = {
+    dataset: {} as Record<string, string>,
+    classList: { toggle() {}, contains: () => false },
+    style: {
+      setProperty: (k: string, v: string) => void props.set(k, v),
+      removeProperty: (k: string) => void props.delete(k),
+      getPropertyValue: (k: string) => props.get(k) ?? '',
+    },
+    hasAttribute: () => false,
+    setAttribute() {},
+    removeAttribute() {},
+  }
+  const storage = {
+    getItem: (k: string) => store[k] ?? null,
+    setItem: (k: string, v: string) => void (store[k] = v),
+  }
+  const win = {
+    localStorage: storage,
+    matchMedia: (q: string) => ({ matches: q.includes('dark') && scheme === 'dark' }),
+    dispatchEvent: (e: Event) => void events.push(e.type),
+  }
+  const keep = ['window', 'document', 'localStorage', 'matchMedia'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const)
+  Object.assign(globalThis, { window: win, document: { documentElement: root, querySelector: () => null }, localStorage: storage, matchMedia: win.matchMedia })
+  try {
+    run({ store, props, events, root })
+  } finally {
+    for (const [k, d] of keep) if (d) Object.defineProperty(globalThis, k, d); else delete (globalThis as Record<string, unknown>)[k]
+  }
+}
+type Browser = { store: Record<string, string>; props: Map<string, string>; events: string[]; root: { dataset: Record<string, string> } }
+
+const PAINTED = 'hanzo.appearance.painted.v2'
+const painted = JSON.stringify({ vars: { '--density': '0.85', '--primary': '#3b82f6' } })
+
+test('a device scheme change keeps the saved density and accent', () => {
+  inBrowser('dark', { [PAINTED]: painted }, (b) => {
+    b.props.set('--density', '0.85')
+    b.props.set('--primary', '#3b82f6')
+    applyTeamSettingsToDocument({ ...DEFAULT_TEAM_SETTINGS, colorMode: 'system' })
+    assert.equal(b.props.get('--density'), '0.85')
+    assert.equal(b.props.get('--primary'), '#3b82f6')
+    assert.equal(b.store[PAINTED], painted, 'the first-paint replay is not rewritten without them')
+    assert.equal(b.root.dataset.theme, 'dark', 'nothing saved follows the device')
+  })
+  inBrowser('dark', {}, (b) => {
+    applyTeamSettingsToDocument({ ...DEFAULT_TEAM_SETTINGS, colorMode: 'light' })
+    assert.equal(b.root.dataset.theme, 'light', 'a saved choice wins over the device')
+  })
+})
+
+test('saving a Team theme tells the appearance owner, and the saved light preset wins', () => {
+  inBrowser('dark', {}, (b) => {
+    writeTeamSettings({ themePreset: 'zen-light' })
+    assert.equal(JSON.parse(b.store['hanzo.appearance']).theme, 'light')
+    assert.ok(b.events.includes('hanzo:appearance'))
+  })
+})
+
+test('a dark nobody chose is released to the device; a dark chosen in Team settings stays', () => {
+  const dark = JSON.stringify({ theme: 'dark', density: 'compact', font: 'default' })
+  inBrowser('light', { 'hanzo.appearance': dark }, (b) => {
+    releaseAutoDark()
+    assert.deepEqual(JSON.parse(b.store['hanzo.appearance']), { theme: 'system', density: 'compact', font: 'default' })
+    assert.ok(b.events.includes('hanzo:appearance'))
+  })
+  inBrowser('light', { 'hanzo.appearance': dark, 'hanzo.team.settings.v1': JSON.stringify({ colorMode: 'dark' }) }, (b) => {
+    releaseAutoDark()
+    assert.equal(b.store['hanzo.appearance'], dark)
+  })
+  inBrowser('light', { 'hanzo.appearance': JSON.stringify({ theme: 'light' }) }, (b) => {
+    releaseAutoDark()
+    assert.equal(JSON.parse(b.store['hanzo.appearance']).theme, 'light')
+  })
 })
