@@ -487,13 +487,13 @@ export function TeamLanding() {
           >
           <YStack items={split ? 'flex-start' : 'center'} gap={18} flex={split ? 1 : undefined} minW={0} width={split ? undefined : '100%'}>
             <SizableText
-              fontSize={split ? 46 : 52}
-              lineHeight={split ? 51 : 57}
+              fontSize={viewportWidth < 480 ? 34 : split ? 46 : 52}
+              lineHeight={viewportWidth < 480 ? 39 : split ? 51 : 57}
               fontWeight="600"
               style={{
                 color: paint.ink,
                 fontFamily: 'var(--team-display-font)',
-                letterSpacing: -1.8,
+                letterSpacing: viewportWidth < 480 ? -1.2 : -1.8,
                 textAlign: split ? 'left' : 'center',
               }}
               data-testid="landing-hero-title"
