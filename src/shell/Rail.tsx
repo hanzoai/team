@@ -26,7 +26,7 @@ import type { RailAccountMenuProps } from './BusinessHeader.tsx'
 import { openConnectModal } from './ConnectOrgModal.tsx'
 import { openCreateModal } from './CreateModal.tsx'
 import { RAIL, STEP } from './measure.ts'
-import { press } from './press.ts'
+import { press, trigger } from './press.ts'
 import { SURFACES, surfaceAt } from './surfaces.ts'
 import { TEAM_CROSS_APPS } from './unified.ts'
 
@@ -171,7 +171,7 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
           <Popover open={moreOpen} onOpenChange={setMoreOpen} placement="right-start" allowFlip stayInFrame>
             <Popover.Trigger asChild>
               <YStack
-                {...press(() => setMoreOpen((v) => !v), 'More workspaces')}
+                {...trigger('More workspaces')}
                 width={STEP}
                 height={STEP}
                 rounded={10}
@@ -255,7 +255,7 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
         <Popover open={orgOpen} onOpenChange={setOrgOpen} placement="right-end" allowFlip stayInFrame>
           <Popover.Trigger asChild>
             <YStack
-              {...press(() => setOrgOpen((v) => !v), 'Switch organization or Hanzo app')}
+              {...trigger('Switch organization or Hanzo app')}
               width={STEP}
               height={STEP}
               rounded={10}

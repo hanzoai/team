@@ -17,7 +17,7 @@ import { useState } from 'react'
 
 import { bareAccount } from '~/data/model.ts'
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
-import { press } from '~/shell/press.ts'
+import { press, trigger } from '~/shell/press.ts'
 import { paint, ring, round, state } from '~/theme/theme.ts'
 import type { RosterMember } from '~/workspace/store.ts'
 import { NOT_A_MEMBER } from '~/workspace/mappers.ts'
@@ -163,7 +163,7 @@ export function MemberDeskCard({
           <Popover open={menuOpen} onOpenChange={setMenuOpen} placement="top" allowFlip stayInFrame>
             <Popover.Trigger asChild>
               <YStack
-                {...press(() => setMenuOpen((v) => !v), `${member.name} actions`)}
+                {...trigger(`${member.name} actions`)}
                 position="relative"
                 rounded={round.pill}
                 data-testid={`office-head-${member.id}`}

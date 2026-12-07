@@ -22,7 +22,7 @@ import { useNavigate } from 'react-router'
 
 import { openCreateModal } from '~/shell/CreateModal.tsx'
 import { useWorkspaceMods } from '~/shell/modsStore.ts'
-import { press } from '~/shell/press.ts'
+import { press, trigger } from '~/shell/press.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { paint, ring, round } from '~/theme/theme.ts'
 import {
@@ -407,7 +407,7 @@ export function HomeWorkspace() {
                     <Popover open={modelOpen} onOpenChange={setModelOpen} placement="top-end" allowFlip stayInFrame>
                       <Popover.Trigger asChild>
                         <XStack
-                          {...press(() => setModelOpen((v) => !v), 'Choose model')}
+                          {...trigger('Choose model')}
                           height={28}
                           px={12}
                           rounded={round.pill}

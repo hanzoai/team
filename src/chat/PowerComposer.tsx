@@ -20,7 +20,7 @@ import {
 import { useState, type ReactNode } from 'react'
 
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
-import { press } from '~/shell/press.ts'
+import { press, trigger } from '~/shell/press.ts'
 import { chatMaxWidthCssFor, useTeamSettings } from '~/settings/preferences.ts'
 import { detectComposerExecutableHint } from '~/tasks/executable.ts'
 import { paint, ring } from '~/theme/theme.ts'
@@ -191,7 +191,7 @@ export function PowerComposer({
             <Popover open={mentionOpen} onOpenChange={setMentionOpen} placement="top-start" allowFlip stayInFrame>
               <Popover.Trigger asChild>
                 <XStack
-                  {...press(() => setMentionOpen((v) => !v), 'Mention human or bot')}
+                  {...trigger('Mention human or bot')}
                   width={26}
                   height={26}
                   rounded={6}
@@ -249,7 +249,7 @@ export function PowerComposer({
             <Popover open={slashOpen} onOpenChange={setSlashOpen} placement="top-start" allowFlip stayInFrame>
               <Popover.Trigger asChild>
                 <XStack
-                  {...press(() => setSlashOpen((v) => !v), 'Slash commands')}
+                  {...trigger('Slash commands')}
                   width={26}
                   height={26}
                   rounded={6}
@@ -319,7 +319,7 @@ export function PowerComposer({
             <Popover open={modelOpen} onOpenChange={setModelOpen} placement="top-end" allowFlip stayInFrame>
               <Popover.Trigger asChild>
                 <XStack
-                  {...press(() => setModelOpen((v) => !v), 'Select specialist model')}
+                  {...trigger('Select specialist model')}
                   height={25}
                   px={9}
                   rounded={12}

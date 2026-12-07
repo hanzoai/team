@@ -22,7 +22,7 @@ import { Link, useLocation } from 'react-router'
 import { useSpace } from '~/data/space.tsx'
 import { openConnectModal } from './ConnectOrgModal.tsx'
 import { FIELD, ICON, LABEL, LEAF, PAD, ROW, SPINE } from './measure.ts'
-import { press } from './press.ts'
+import { press, trigger } from './press.ts'
 import { paint, round, rung } from '~/theme/theme'
 
 /** The system's ring, stated once for the column. */
@@ -62,7 +62,7 @@ export const Nav = ({ title, children }: { title: string; children: ReactNode })
         >
           <Popover.Trigger asChild>
             <XStack
-              {...press(() => setOrgMenuOpen((v) => !v), `Switch organization (${activeOrgLabel})`)}
+              {...trigger(`Switch organization (${activeOrgLabel})`)}
               items="center"
               gap={6}
               px={5}
