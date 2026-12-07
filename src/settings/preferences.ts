@@ -1,3 +1,4 @@
+import { apply } from '@hanzo/appearance/state'
 import { useEffect, useState } from 'react'
 
 import { v1 } from '../data/api.ts'
@@ -120,7 +121,7 @@ const VALID_EFFORTS = new Set<HanzoEffortPreference>(['low', 'medium', 'high'])
 const VALID_APPROVALS = new Set<HanzoApprovalMode>(['auto', 'manual'])
 
 export const DEFAULT_APPEARANCE: HanzoAppearancePreferences = {
-  theme: 'dark',
+  theme: 'system',
   density: 'default',
   font: 'default',
 }
@@ -139,7 +140,7 @@ export const DEFAULT_TEAM_SETTINGS: HanzoTeamSettings = {
   defaultModel: 'enso',
 
   themePreset: 'zen',
-  colorMode: 'dark',
+  colorMode: 'system',
   messageDensity: 'cozy',
   chatWidth: 'comfortable',
   sidebarWidth: 'default',
@@ -474,9 +475,9 @@ export function applyTeamSettingsToDocument(settings: HanzoTeamSettings): 'light
   root.dataset.messageDensity = settings.messageDensity
   root.dataset.chatWidth = settings.chatWidth
   root.dataset.customContrast = settings.appearanceContrast !== 100 ? 'true' : 'false'
-  root.classList.toggle('dark', effectiveMode === 'dark')
-  root.classList.toggle('light', effectiveMode === 'light')
-  root.style.colorScheme = effectiveMode
+  // @hanzo/appearance paints the theme classes and colour-scheme, follows the device while the
+  // choice is `system`, and keeps what the head script replays before the next first paint.
+  apply({ theme: settings.themePreset === 'zen-light' ? 'light' : settings.colorMode }, root)
 
   root.style.setProperty('--team-contrast', `${settings.appearanceContrast}%`)
   root.style.setProperty('--team-solidness', (settings.surfaceSolidness / 100).toFixed(2))
@@ -609,9 +610,17 @@ export function useHanzoPreferences() {
       }
     }
     window.addEventListener('storage', onStorage)
+    // The device changed its mind: `data-theme` and the tokens that key on it follow.
+    const device = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const onDevice = () => {
+      applyTeamSettingsToDocument(readTeamSettings())
+      bump()
+    }
+    device?.addEventListener?.('change', onDevice)
     return () => {
       listeners.delete(bump)
       window.removeEventListener('storage', onStorage)
+      device?.removeEventListener?.('change', onDevice)
     }
   }, [])
 

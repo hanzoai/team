@@ -17,6 +17,9 @@ import {
   fontScaleFor,
   launchPathFor,
   parseAppearancePreferences,
+  readAppearancePreferences,
+  readTeamSettings,
+  resolveEffectiveTheme,
   parseChatPreferences,
   parseTeamSettings,
   sidebarWidthPxFor,
@@ -182,4 +185,45 @@ test('syncAccountAppearance routes through local hanzod when hanzo.team.backend 
       delete (globalThis as { localStorage?: unknown }).localStorage
     }
   }
+})
+
+/** A light device with nothing saved: the page is light. */
+function onDevice(scheme: 'light' | 'dark', saved: Record<string, string> = {}, run: () => void) {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: { getItem: (k: string) => saved[k] ?? null },
+      matchMedia: (q: string) => ({ matches: q.includes('dark') && scheme === 'dark' }),
+    },
+  })
+  try {
+    run()
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'window', had)
+    else delete (globalThis as { window?: unknown }).window
+  }
+}
+
+test('a device that has chosen nothing follows its own light or dark', () => {
+  onDevice('light', {}, () => {
+    assert.equal(resolveEffectiveTheme(readTeamSettings().colorMode), 'light')
+    assert.equal(resolveEffectiveTheme(readAppearancePreferences().theme), 'light')
+  })
+  onDevice('dark', {}, () => {
+    assert.equal(resolveEffectiveTheme(readTeamSettings().colorMode), 'dark')
+    assert.equal(resolveEffectiveTheme(readAppearancePreferences().theme), 'dark')
+  })
+})
+
+test('a saved choice wins over the device', () => {
+  onDevice('dark', { 'hanzo.team.settings.v1': JSON.stringify({ colorMode: 'light' }) }, () => {
+    assert.equal(resolveEffectiveTheme(readTeamSettings().colorMode), 'light')
+  })
+})
+
+test('index.html paints no theme of its own: @hanzo/appearance does, before first paint', () => {
+  const html = readFileSync(join(fileURLToPath(new URL('../../', import.meta.url)), 'index.html'), 'utf8')
+  assert.ok(html.includes('%HANZO_APPEARANCE%'), 'the head script is the appearance boot script')
+  assert.doesNotMatch(html, /<html[^>]*(class="dark"|data-theme="dark"|color-scheme:dark)/)
 })

@@ -42,7 +42,7 @@
     "@hanzo/gui": "8.3.5",
     "@hanzo/i18n": "0.6.1",
     "@hanzo/iam": "0.21.42",
-    "@hanzo/ui": "8.33.6",
+    "@hanzo/ui": "file:/private/tmp/claude-502/s/077797165953/scratchpad/kit/hanzo-ui-8.35.1.tgz",
     "@hanzo/usage": "0.2.0",
     "@hanzo/voice": "0.1.19",
     "@hanzogui/lucide-icons-2": "8.3.5",

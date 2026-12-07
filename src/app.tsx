@@ -39,8 +39,11 @@ const AppearanceBridge = () => {
   return <Toaster theme={effectiveTheme} position="top-center" />
 }
 
+/** A device that has chosen nothing follows its own light or dark; a saved choice wins. */
+const APPEARANCE = { install: { theme: 'system' } } as const
+
 export const App = () => (
-  <Hanzo>
+  <Hanzo appearance={APPEARANCE}>
     <TooltipProvider delay={HINT}>
       <Session>
         <Space>
