@@ -5,8 +5,8 @@
  * - Left sticky navigation rail (`Search ⌘F`, theme toggle, Home, Wall of love,
  *   Top features, Main benefits, More features)
  * - Center display hero ("Multiplayer for superintelligence."), dual pill CTAs,
- *   interactive purple-violet framed showcase cycling through real Hanzo Team
- *   screenshots, authentic Hanzo trust bar, and live feature detail cards
+ *   interactive monochrome halftone dot-matrix showcase cycling through real Hanzo Team
+ *   & built-in Agent rooms, authentic Hanzo trust bar, and live feature detail cards
  * - Right sticky action & downloads rail (`Sign Up →`, `Book a demo`, Downloads, Links)
  */
 import { Theme } from '@hanzo/gui'
@@ -281,10 +281,11 @@ export function TeamLanding() {
             <XStack items="center" gap={22}>
               {[
                 ['Features', '#landing-showcase'],
+                ['Agents', '#landing-showcase'],
                 ['Pricing', START],
                 ['Docs', 'https://docs.hanzo.team'],
                 ['App', 'https://hanzo.app'],
-                ['Bot', 'https://hanzo.bot'],
+                ['AI Factory', 'https://hanzo.ai/ai-factory'],
               ].map(([label, href]) => (
                 <a
                   key={label}
@@ -487,12 +488,12 @@ export function TeamLanding() {
           <YStack items={split ? 'flex-start' : 'center'} gap={18} flex={split ? 1 : undefined} minW={0} width={split ? undefined : '100%'}>
             <SizableText
               fontSize={split ? 46 : 52}
-              lineHeight={split ? 52 : 58}
-              fontWeight="400"
+              lineHeight={split ? 51 : 57}
+              fontWeight="600"
               style={{
                 color: paint.ink,
                 fontFamily: 'var(--team-display-font)',
-                letterSpacing: -1.1,
+                letterSpacing: -1.8,
                 textAlign: split ? 'left' : 'center',
               }}
               data-testid="landing-hero-title"
@@ -598,7 +599,7 @@ export function TeamLanding() {
           ) : null}
           </XStack>
 
-          {/* Vibrant Gradient Showcase Card with Interactive Tab Strip */}
+          {/* Monochrome Halftone Dot-Matrix Showcase Card with Interactive Tab Strip */}
           <YStack
             id="landing-showcase"
             width="100%"
@@ -608,10 +609,14 @@ export function TeamLanding() {
             px={24}
             pb={0}
             gap={18}
+            borderWidth={1}
             overflow="hidden"
             items="center"
             style={{
-              background: 'var(--team-landing-hero-gradient)',
+              backgroundColor: 'var(--team-landing-stage-bg)',
+              backgroundImage: 'var(--team-landing-hero-gradient)',
+              backgroundSize: '100% 100%, 16px 16px',
+              borderColor: 'var(--team-landing-tab-border)',
               boxShadow: 'var(--team-landing-window-shadow)',
             }}
             data-testid="landing-showcase-card"
