@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { address, away, hinted, logout, silent, silentRefusal } from './away.ts'
+import { address, away, hinted, logout, revokeUrl, silent, silentRefusal, stripSignin, wantsSignin } from './away.ts'
 
 /** What @hanzo/iam `getSigninUrl` answers on hanzo.team: the issuer's address, this app's request. */
 const OWN =
@@ -114,4 +114,21 @@ test('silent prompt=none refusals include IAM access_denied no-interaction respo
   assert.equal(silentRefusal('access_denied', 'user cancelled'), false)
   assert.equal(silentRefusal('access_denied'), false)
   assert.equal(silentRefusal(null), false)
+})
+
+test('wantsSignin and stripSignin handle the ?signin cross-site handoff', () => {
+  assert.equal(wantsSignin('?signin'), true)
+  assert.equal(wantsSignin('?signin=1&channel=general'), true)
+  assert.equal(wantsSignin('?signin=false'), false)
+  assert.equal(wantsSignin('?signin=0'), false)
+  assert.equal(wantsSignin('?channel=general'), false)
+  assert.equal(wantsSignin(''), false)
+  assert.equal(stripSignin('/', '?signin'), '/')
+  assert.equal(stripSignin('/home', '?signin&channel=general'), '/home?channel=general')
+})
+
+test('revokeUrl always targets IAM (dev proxy or cloud API), never local hanzod', () => {
+  assert.equal(revokeUrl({ isDev: true }), '/v1/iam/oauth/revoke')
+  assert.equal(revokeUrl({ isDev: false }), 'https://api.hanzo.ai/v1/iam/oauth/revoke')
+  assert.equal(revokeUrl({ isDev: false, cloudOrigin: 'https://api.hanzo.ai/' }), 'https://api.hanzo.ai/v1/iam/oauth/revoke')
 })
