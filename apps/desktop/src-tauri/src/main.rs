@@ -1,16 +1,109 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod dock_icon;
+mod hanzod;
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{LogicalPosition, LogicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-/// Before the `ai.hanzo.<app>` identifier scheme this app was `com.hanzo.team`.
-/// WebKit keeps the sign-in session under the bundle identifier, so each
-/// legacy directory is moved into place before the webview opens. A directory
-/// that already exists under the new identifier is never touched.
+const LOGIN_BOUNDS: (f64, f64, f64, f64) = (440.0, 600.0, 360.0, 460.0);
+const MINI_BOUNDS: (f64, f64, f64, f64) = (340.0, 560.0, 320.0, 420.0);
+const WORKSPACE_BOUNDS: (f64, f64, f64, f64) = (1280.0, 800.0, 760.0, 500.0);
+
+fn compute_clamped_window_bounds(
+    desired_w: f64,
+    desired_h: f64,
+    desired_min_w: f64,
+    desired_min_h: f64,
+    work_x: f64,
+    work_y: f64,
+    work_w: f64,
+    work_h: f64,
+) -> (f64, f64, f64, f64, f64, f64) {
+    let margin = 48.0;
+    let max_w = (work_w - margin).min(work_w * 0.90).max(320.0).min(work_w).floor();
+    let max_h = (work_h - margin).min(work_h * 0.90).max(380.0).min(work_h).floor();
+    let min_w = desired_min_w.min(max_w).floor();
+    let min_h = desired_min_h.min(max_h).floor();
+    let w = desired_w.min(max_w).max(min_w).floor();
+    let h = desired_h.min(max_h).max(min_h).floor();
+    let x = (work_x + ((work_w - w) / 2.0).max(8.0)).floor();
+    let y = (work_y + ((work_h - h) / 2.0).max(8.0)).floor();
+    (w, h, min_w, min_h, x, y)
+}
+
+fn clamp_and_center_window(
+    window: &WebviewWindow,
+    desired_w: f64,
+    desired_h: f64,
+    desired_min_w: f64,
+    desired_min_h: f64,
+) {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(mon) = monitor else {
+        let _ = window.set_min_size(Some(LogicalSize::new(desired_min_w, desired_min_h)));
+        let _ = window.set_size(LogicalSize::new(desired_w, desired_h));
+        let _ = window.center();
+        return;
+    };
+    let scale = mon.scale_factor().max(0.5);
+    let area = mon.work_area();
+    let work_x = area.position.x as f64 / scale;
+    let work_y = area.position.y as f64 / scale;
+    let work_w = area.size.width as f64 / scale;
+    let work_h = area.size.height as f64 / scale;
+
+    let (w, h, min_w, min_h, x, y) = compute_clamped_window_bounds(
+        desired_w,
+        desired_h,
+        desired_min_w,
+        desired_min_h,
+        work_x,
+        work_y,
+        work_w,
+        work_h,
+    );
+    let _ = window.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+    let _ = window.set_size(LogicalSize::new(w, h));
+    let _ = window.set_position(LogicalPosition::new(x, y));
+}
+
+#[tauri::command]
+async fn team_hanzod_status() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(hanzod::status)
+        .await
+        .map_err(|e| format!("hanzod status join error: {e}"))?
+}
+
+#[tauri::command]
+async fn team_hanzod_worker() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(hanzod::worker_status)
+        .await
+        .map_err(|e| format!("hanzod worker join error: {e}"))?
+}
+
+#[tauri::command]
+async fn team_hanzod_cluster_up(mode: Option<String>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || hanzod::cluster_up(mode))
+        .await
+        .map_err(|e| format!("hanzod cluster_up join error: {e}"))?
+}
+
+#[tauri::command]
+async fn team_hanzod_cluster_down() -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(hanzod::cluster_down)
+        .await
+        .map_err(|e| format!("hanzod cluster_down join error: {e}"))?
+}
+
 #[cfg(target_os = "macos")]
 fn migrate_legacy_data() {
-    let Some(home) = std::env::var_os("HOME") else { return };
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
     let library = std::path::Path::new(&home).join("Library");
     for dir in ["WebKit", "Caches", "Application Support"] {
         let legacy = library.join(dir).join("com.hanzo.team");
@@ -23,149 +116,247 @@ fn migrate_legacy_data() {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-const MACOS_DESKTOP_INIT_SCRIPT: &str = r##"(function () {
-  var STYLE_ID = 'hanzo-desktop-macos-chrome';
-  var TEAM_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 1024 1024" role="img" aria-label="Hanzo Team">'
-    + '<defs>'
-    + '<filter id="hanzo-team-minimal-edgeglow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>'
-    + '<linearGradient id="hanzo-team-minimal-tile" x1="0" y1="0" x2="0.18" y2="1"><stop offset="0" stop-color="#434343"/><stop offset="0.08" stop-color="#292929"/><stop offset="0.27" stop-color="#141414"/><stop offset="0.67" stop-color="#090909"/><stop offset="1" stop-color="#020202"/></linearGradient>'
-    + '<linearGradient id="hanzo-team-minimal-outline" x1="0" y1="0" x2="0.26" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.85"/><stop offset=".28" stop-color="#bcbcbc" stop-opacity=".65"/><stop offset="0.58" stop-color="#6d6d6d" stop-opacity=".30"/><stop offset="1" stop-color="#f7f7f7" stop-opacity=".035"/></linearGradient>'
-    + '<linearGradient id="hanzo-team-minimal-metal" x1="0.05" y1="0" x2=".83" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".38" stop-color="#f9f9f9"/><stop offset=".83" stop-color="#ededed"/><stop offset="1" stop-color="#bcbcbc"/></linearGradient>'
-    + '<linearGradient id="hanzo-team-minimal-highlight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".65" stop-color="#fff" stop-opacity="0"/></linearGradient>'
-    + '<filter id="hanzo-team-minimal-glyphshadow" x="-20%" y="-20%" width="150%" height="155%"><feDropShadow dx="0" dy="7" stdDeviation="4.5" flood-color="#000" flood-opacity=".60"/></filter>'
-    + '<clipPath id="hanzo-team-minimal-bounds"><rect x="8" y="8" width="1008" height="1008" rx="232"/></clipPath>'
-    + '</defs>'
-    + '<rect x="8" y="8" width="1008" height="1008" rx="232" fill="url(#hanzo-team-minimal-tile)"/>'
-    + '<g clip-path="url(#hanzo-team-minimal-bounds)"><ellipse cx="502" cy="-230" rx="740" ry="550" fill="url(#hanzo-team-minimal-highlight)" opacity="0.18"/></g>'
-    + '<path d="M239 14 C114 14 14 114 14 238 M239 14 H785 C909 14 1010 115 1010 238" fill="none" stroke="#fff" stroke-width="18" opacity=".28" filter="url(#hanzo-team-minimal-edgeglow)"/>'
-    + '<path d="M240 13 H784 C912 13 1010 111 1010 241" fill="none" stroke="#fff" stroke-width="6" opacity=".29"/>'
-    + '<rect x="11" y="11" width="1002" height="1002" rx="229" fill="none" stroke="url(#hanzo-team-minimal-outline)" stroke-width="4"/>'
-    + '<g transform="translate(0 22)"><g filter="url(#hanzo-team-minimal-glyphshadow)" fill="none" stroke="url(#hanzo-team-minimal-metal)" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"><path d="M214 388 H810 M198 580 H794 M418 232 L354 736 M670 232 L606 736"/></g></g>'
-    + '</svg>';
+#[cfg(target_os = "windows")]
+fn apply_windows_dwm_chrome(window: &tauri::WebviewWindow) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut std::ffi::c_void,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+
+    if let Ok(hwnd) = window.hwnd() {
+        let raw = hwnd.0 as *mut std::ffi::c_void;
+        let dark: u32 = 1;
+        let corner: u32 = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                raw,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark as *const u32 as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                raw,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const u32 as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
+#[tauri::command]
+fn team_set_window_mode(window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
+    if mode == "login" {
+        if window.is_maximized().unwrap_or(false) {
+            let _ = window.unmaximize();
+        }
+        clamp_and_center_window(
+            &window,
+            LOGIN_BOUNDS.0,
+            LOGIN_BOUNDS.1,
+            LOGIN_BOUNDS.2,
+            LOGIN_BOUNDS.3,
+        );
+    } else if mode == "mini" {
+        if window.is_maximized().unwrap_or(false) {
+            let _ = window.unmaximize();
+        }
+        clamp_and_center_window(
+            &window,
+            MINI_BOUNDS.0,
+            MINI_BOUNDS.1,
+            MINI_BOUNDS.2,
+            MINI_BOUNDS.3,
+        );
+    } else {
+        if window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+            let _ = window.set_min_size(Some(LogicalSize::new(
+                WORKSPACE_BOUNDS.2,
+                WORKSPACE_BOUNDS.3,
+            )));
+            return Ok(());
+        }
+        clamp_and_center_window(
+            &window,
+            WORKSPACE_BOUNDS.0,
+            WORKSPACE_BOUNDS.1,
+            WORKSPACE_BOUNDS.2,
+            WORKSPACE_BOUNDS.3,
+        );
+    }
+    Ok(())
+}
+
+/// Cross-platform frameless window chrome script injected on local & remote Hanzo origins.
+const HANZO_SHELL_CHROME_SCRIPT: &str = r##"(function () {
+  if (typeof window === 'undefined' || window.__HANZO_TEAM_SHELL_CHROME__) return;
+  window.__HANZO_TEAM_SHELL_CHROME__ = true;
+
+  var isMac = typeof navigator !== 'undefined' && /Mac|Darwin/i.test(navigator.platform || navigator.userAgent);
+  var isLinux = !isMac && typeof navigator !== 'undefined' && /Linux/i.test(navigator.platform || navigator.userAgent);
+  var STYLE_ID = 'hanzo-team-frameless-chrome';
+  var lastMode = null;
+
+  function invokeCore(cmd, args) {
+    var w = window;
+    if (w.__TAURI_INTERNALS__ && typeof w.__TAURI_INTERNALS__.invoke === 'function') {
+      return w.__TAURI_INTERNALS__.invoke(cmd, args || {});
+    }
+    if (w.__TAURI__ && w.__TAURI__.core && typeof w.__TAURI__.core.invoke === 'function') {
+      return w.__TAURI__.core.invoke(cmd, args || {});
+    }
+    return Promise.resolve(null);
+  }
+
+  function invokeWin(cmd) {
+    var w = window;
+    var win = w.__TAURI__ && w.__TAURI__.window && w.__TAURI__.window.getCurrentWindow
+      ? w.__TAURI__.window.getCurrentWindow()
+      : null;
+    var label = (win && win.label) ||
+      (w.__TAURI_INTERNALS__ && w.__TAURI_INTERNALS__.metadata && w.__TAURI_INTERNALS__.metadata.currentWindow && w.__TAURI_INTERNALS__.metadata.currentWindow.label) ||
+      'main';
+    return invokeCore('plugin:window|' + cmd, { label: label });
+  }
+
+  function syncMaximized() {
+    Promise.resolve(invokeWin('is_maximized')).then(function (v) {
+      if (document.documentElement) {
+        document.documentElement.setAttribute('data-maximized', v ? 'true' : 'false');
+      }
+    }).catch(function () {});
+  }
 
   var CSS = [
-    '[data-slot="window-controls"] { display: none !important; }',
-    'html[data-hanzo-desktop-auth="true"] header,',
-    'html[data-hanzo-desktop-auth="true"] [data-slot="header"],',
-    'html[data-hanzo-desktop-auth="true"] [data-slot="masthead"],',
-    'html[data-hanzo-desktop-auth="true"] [data-tauri-drag-region]:not([data-hanzo-drag-strip]):has([data-slot="window-controls"]) {',
-    '  display: none !important;',
+    ':root, html.dark, [data-theme="dark"] {',
+    '  --hanzo-menu-bg: #121214; --hanzo-menu-fg: #fafafa; --hanzo-menu-muted: #a1a1aa;',
+    '  --hanzo-menu-hover: rgba(255, 255, 255, 0.08); --hanzo-menu-border: rgba(255, 255, 255, 0.12);',
+    '  --hanzo-menu-shadow: rgba(0, 0, 0, 0.72);',
     '}',
-    'html[data-hanzo-desktop-auth="true"] [data-slot="hero"],',
-    'html[data-hanzo-desktop-auth="true"] [data-slot="focus"] {',
-    '  margin-top: 0 !important;',
-    '  min-height: 100svh !important;',
+    'html.light, [data-theme="light"] {',
+    '  --hanzo-menu-bg: #ffffff; --hanzo-menu-fg: #09090b; --hanzo-menu-muted: #52525b;',
+    '  --hanzo-menu-hover: rgba(0, 0, 0, 0.06); --hanzo-menu-border: rgba(0, 0, 0, 0.10);',
+    '  --hanzo-menu-shadow: rgba(0, 0, 0, 0.14);',
     '}',
-    '[data-hanzo-drag-strip] {',
-    '  position: fixed;',
-    '  top: 0;',
-    '  left: 0;',
-    '  right: 0;',
-    '  height: 36px;',
-    '  z-index: 2147483647;',
-    '  background: transparent;',
-    '  -webkit-app-region: drag;',
-    '}'
+    '[role="menu"], [data-slot="desktop-app-menu"], [data-slot="dropdown-menu-content"], [data-slot="popover-content"] {',
+    '  background-color: var(--hanzo-menu-bg, #121214) !important;',
+    '  backdrop-filter: none !important;',
+    '  -webkit-backdrop-filter: none !important;',
+    '}',
+    'header[data-slot="masthead"] [data-slot="wordmark"] { display: none !important; }',
+    isLinux ? 'html:not([data-maximized="true"]), html:not([data-maximized="true"]) body { background: transparent !important; background-color: transparent !important; }' : '',
+    isLinux ? 'html:not([data-maximized="true"]) #root { position: relative; width: 100%; height: 100dvh; background-color: var(--team-ground, #000000); border-radius: 12px !important; overflow: hidden !important; }' : '',
+    isLinux ? 'html:not([data-maximized="true"]) #root::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1px solid rgba(255, 255, 255, 0.10); pointer-events: none; z-index: 2147483645; }' : '',
+    isLinux ? 'html.light:not([data-maximized="true"]) #root { background-color: var(--team-ground, #ffffff); }' : '',
+    isLinux ? 'html.light:not([data-maximized="true"]) #root::after { border-color: rgba(0, 0, 0, 0.12); }' : '',
+    isLinux ? '@media (max-width: 640px) { html:not([data-maximized="true"]) #root { border-radius: 24px !important; } }' : '',
+    isLinux ? 'html[data-window-mode="login"]:not([data-maximized="true"]) #root { border-radius: 24px !important; }' : '',
+    isLinux ? 'html[data-maximized="true"] #root { border-radius: 0 !important; }' : '',
+    isLinux ? 'html[data-maximized="true"] #root::after { display: none !important; }' : '',
+    isMac ? '[data-slot="window-controls"] { display: none !important; }' : '',
+    '.hz-injected-win-ctrls {',
+    '  display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; user-select: none; z-index: 2147483640;',
+    '}',
+    '.hz-injected-win-btn {',
+    '  width: 28px; height: 28px; border-radius: 6px; border: none; background: transparent; color: var(--hanzo-menu-muted, #a1a1aa);',
+    '  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;',
+    '  transition: background-color 0.14s ease, color 0.14s ease;',
+    '}',
+    '.hz-injected-win-btn:hover { background: var(--hanzo-menu-hover, rgba(255,255,255,0.08)); color: var(--hanzo-menu-fg, #fafafa); }',
+    '.hz-injected-win-btn[data-action="close"]:hover { background: #e5484d; color: #ffffff; }'
   ].join('\n');
 
-  function isAuthPage() {
-    var host = (window.location.hostname || '').toLowerCase();
-    var path = (window.location.pathname || '').toLowerCase();
-    var onHanzo = host === 'hanzo.ai' || host === 'www.hanzo.ai' || host.endsWith('.hanzo.ai');
-    return onHanzo && (
-      path === '/login' || path.indexOf('/login/') === 0 ||
-      path === '/signup' || path.indexOf('/signup/') === 0
-    );
-  }
-
-  function ensureStyle() {
-    var root = document.head || document.documentElement;
-    if (!root || document.getElementById(STYLE_ID)) return;
-    var style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = CSS;
-    root.appendChild(style);
-  }
-
-  function sync() {
+  function ensureChrome() {
     var docEl = document.documentElement;
     if (!docEl) return;
-    ensureStyle();
-
-    var auth = isAuthPage();
-    var nextFlag = auth ? 'true' : 'false';
-    if (docEl.getAttribute('data-hanzo-desktop-auth') !== nextFlag) {
-      docEl.setAttribute('data-hanzo-desktop-auth', nextFlag);
+    docEl.setAttribute('data-desktop', 'true');
+    var root = document.head || docEl;
+    if (root && !document.getElementById(STYLE_ID)) {
+      var style = document.createElement('style');
+      style.id = STYLE_ID;
+      style.textContent = CSS;
+      root.appendChild(style);
     }
-
-    var body = document.body;
-    if (!body) return;
-
-    var strip = document.querySelector('[data-hanzo-drag-strip]');
-    if (auth) {
-      if (!strip) {
-        strip = document.createElement('div');
-        strip.setAttribute('data-tauri-drag-region', '');
-        strip.setAttribute('data-hanzo-drag-strip', 'true');
-        body.appendChild(strip);
-      }
-
-      if (!document.querySelector('[data-hanzo-app-icon]')) {
-        var heroTitle = document.getElementById('hero-title');
-        if (heroTitle && heroTitle.parentNode) {
-          var wrap = document.createElement('div');
-          wrap.setAttribute('data-hanzo-app-icon', 'hanzo-team');
-          wrap.style.cssText = 'display:flex;justify-content:center;align-items:center;margin:0 auto 14px;width:64px;height:64px;flex-shrink:0;';
-          wrap.innerHTML = TEAM_ICON_SVG;
-          heroTitle.parentNode.insertBefore(wrap, heroTitle);
-        }
-      }
-    } else if (strip && strip.parentNode) {
-      strip.parentNode.removeChild(strip);
+    var currentAttr = docEl.getAttribute('data-window-mode');
+    var hasWorkspace = Boolean(document.querySelector('[data-testid="hanzo-business-header"], [data-slot="title-bar"]'));
+    var hasMasthead = !hasWorkspace && Boolean(document.querySelector('[data-slot="masthead"], [data-slot="desktop-signin"], [data-slot="signin"]'));
+    var desiredMode = currentAttr === 'mini' ? 'mini' : (hasWorkspace ? 'workspace' : (hasMasthead ? 'login' : null));
+    if (desiredMode && desiredMode !== lastMode) {
+      lastMode = desiredMode;
+      docEl.setAttribute('data-window-mode', desiredMode);
+      invokeCore('team_set_window_mode', { mode: desiredMode });
     }
+    if (isMac) return;
+
+    var bar = document.querySelector('[data-slot="title-bar"], [data-slot="masthead"], [data-testid="hanzo-business-header"]');
+    if (!bar) return;
+    var existing = document.querySelectorAll('[data-slot="window-controls"]');
+    if (existing.length > 0) return;
+
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-slot', 'window-controls');
+    wrap.setAttribute('data-tauri-drag-region', 'false');
+    wrap.className = 'hz-injected-win-ctrls';
+    wrap.innerHTML =
+      '<button type="button" class="hz-injected-win-btn" data-action="min" data-tauri-drag-region="false" aria-label="Minimize">' +
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2" y1="6" x2="10" y2="6" stroke-linecap="round"/></svg>' +
+      '</button>' +
+      '<button type="button" class="hz-injected-win-btn" data-action="max" data-tauri-drag-region="false" aria-label="Maximize">' +
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>' +
+      '</button>' +
+      '<button type="button" class="hz-injected-win-btn" data-action="close" data-tauri-drag-region="false" aria-label="Close">' +
+        '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5" stroke-linecap="round"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" stroke-linecap="round"/></svg>' +
+      '</button>';
+    wrap.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+    wrap.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('button[data-action]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      var act = btn.getAttribute('data-action');
+      if (act === 'min') invokeWin('minimize');
+      else if (act === 'max') invokeWin('toggle_maximize');
+      else if (act === 'close') invokeWin('close');
+    });
+    bar.appendChild(wrap);
   }
 
-  function install() {
-    sync();
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', sync, { once: true });
-    }
-    window.addEventListener('popstate', sync);
-    if (window.history && window.history.pushState) {
-      var origPush = window.history.pushState;
-      window.history.pushState = function () {
-        var ret = origPush.apply(this, arguments);
-        sync();
-        return ret;
-      };
-    }
-    if (window.history && window.history.replaceState) {
-      var origReplace = window.history.replaceState;
-      window.history.replaceState = function () {
-        var ret = origReplace.apply(this, arguments);
-        sync();
-        return ret;
-      };
-    }
-    if (typeof MutationObserver !== 'undefined') {
-      var scheduled = false;
-      var observer = new MutationObserver(function () {
-        if (scheduled) return;
-        scheduled = true;
-        Promise.resolve().then(function () {
-          scheduled = false;
-          sync();
-        });
+  var INTERACTIVE = 'button, input, select, textarea, label, summary, a:not([data-tauri-drag-region]), [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="combobox"], [aria-haspopup], [contenteditable="true"], [data-tauri-drag-region="false"], [data-slot="window-controls"], [data-slot="desktop-app-menu"], [data-slot="desktop-app-menu-trigger"]';
+
+  window.addEventListener('mousedown', function (e) {
+    if (e.button !== 0 || !e.target || typeof e.target.closest !== 'function') return;
+    if (!e.target.closest('[data-slot="masthead"], [data-slot="title-bar"], [data-tauri-drag-region], [data-testid="hanzo-business-header"]')) return;
+    if (e.target.closest(INTERACTIVE)) return;
+    if (e.detail === 2) invokeWin('toggle_maximize');
+    else if (e.detail === 1) invokeWin('start_dragging');
+  });
+
+  syncMaximized();
+  window.addEventListener('resize', syncMaximized);
+  ensureChrome();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', ensureChrome, { once: true });
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    var pending = false;
+    new MutationObserver(function () {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(function () {
+        pending = false;
+        syncMaximized();
+        ensureChrome();
       });
-      var target = document.documentElement;
-      if (target) {
-        observer.observe(target, { childList: true, subtree: true });
-      }
-    }
+    }).observe(document.documentElement, { childList: true, subtree: true });
   }
-
-  install();
 })();
 "##;
 
@@ -178,9 +369,6 @@ fn main() {
         if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
-        if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
-            std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
-        }
     }
 
     tauri::Builder::default()
@@ -189,29 +377,86 @@ fn main() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            std::thread::spawn(|| {
+                let _ = hanzod::ensure_hanzod_running();
+            });
+
             dock_icon::init(app.handle())?;
 
-            let mut builder = WebviewWindowBuilder::new(
-                app,
-                "main",
-                WebviewUrl::App("index.html".into()),
-            )
-            .title("Hanzo Team")
-            .inner_size(1440.0, 900.0)
-            .min_inner_size(900.0, 600.0)
-            .resizable(true)
-            .transparent(false)
-            .center();
+            let start_url = match std::env::var("HANZO_TEAM_URL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
+                Some(raw) if std::env::var("HANZO_TEAM_OFFLINE").ok().as_deref() != Some("1") => {
+                    raw.parse::<tauri::Url>()
+                        .map(WebviewUrl::External)
+                        .unwrap_or_else(|_| WebviewUrl::App("index.html".into()))
+                }
+                _ => WebviewUrl::App("index.html".into()),
+            };
+
+            let route_script = std::env::var("HANZO_TEAM_ROUTE")
+                .ok()
+                .map(|r| r.trim().to_string())
+                .filter(|r| !r.is_empty())
+                .map(|r| {
+                    let path = if r.starts_with('/') { r } else { format!("/{r}") };
+                    format!(
+                        "(function(){{ try {{ if (!window.__HANZO_ROUTE_APPLIED__) {{ window.__HANZO_ROUTE_APPLIED__ = true; window.history.replaceState(null, '', {:?}); }} }} catch(_e){{}} }})();",
+                        path
+                    )
+                });
+
+            let mut builder = WebviewWindowBuilder::new(app, "main", start_url)
+                .title("Hanzo Team")
+                .inner_size(WORKSPACE_BOUNDS.0, WORKSPACE_BOUNDS.1)
+                .min_inner_size(WORKSPACE_BOUNDS.2, WORKSPACE_BOUNDS.3)
+                .resizable(true)
+                .visible(false)
+                .initialization_script(hanzod::HANZOD_INIT_SCRIPT)
+                .initialization_script(HANZO_SHELL_CHROME_SCRIPT);
+
+            if let Some(script) = route_script {
+                builder = builder.initialization_script(&script);
+            }
 
             #[cfg(target_os = "macos")]
             {
                 builder = builder
+                    .background_color(tauri::window::Color(0, 0, 0, 255))
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true)
-                    .initialization_script(MACOS_DESKTOP_INIT_SCRIPT);
+                    .hidden_title(true);
             }
 
-            builder.build()?;
+            #[cfg(target_os = "linux")]
+            {
+                builder = builder
+                    .decorations(false)
+                    .transparent(true)
+                    .background_color(tauri::window::Color(0, 0, 0, 0));
+            }
+
+            #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
+            {
+                builder = builder
+                    .decorations(false)
+                    .background_color(tauri::window::Color(0, 0, 0, 255));
+            }
+
+            let window = builder.build()?;
+            clamp_and_center_window(
+                &window,
+                WORKSPACE_BOUNDS.0,
+                WORKSPACE_BOUNDS.1,
+                WORKSPACE_BOUNDS.2,
+                WORKSPACE_BOUNDS.3,
+            );
+            #[cfg(target_os = "windows")]
+            apply_windows_dwm_chrome(&window);
+            let _ = window.show();
+            let _ = window.set_focus();
+
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -220,6 +465,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             dock_icon::get_dock_icon_mode,
             dock_icon::set_dock_icon_mode,
+            team_set_window_mode,
+            team_hanzod_status,
+            team_hanzod_worker,
+            team_hanzod_cluster_up,
+            team_hanzod_cluster_down,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hanzo Team desktop application");
@@ -227,16 +477,33 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::MACOS_DESKTOP_INIT_SCRIPT;
+    use super::HANZO_SHELL_CHROME_SCRIPT;
 
     #[test]
-    fn macos_init_script_hides_window_controls_and_injects_minimal_team_icon() {
-        assert!(MACOS_DESKTOP_INIT_SCRIPT.contains(r#"[data-slot="window-controls"]"#));
-        assert!(MACOS_DESKTOP_INIT_SCRIPT.contains("data-tauri-drag-region"));
-        assert!(MACOS_DESKTOP_INIT_SCRIPT.contains("data-hanzo-app-icon"));
-        assert!(MACOS_DESKTOP_INIT_SCRIPT.contains("hero-title"));
-        assert!(MACOS_DESKTOP_INIT_SCRIPT.contains(
-            "M214 388 H810 M198 580 H794 M418 232 L354 736 M670 232 L606 736"
-        ));
+    fn shell_chrome_script_preserves_masthead_and_wires_frameless_window_controls() {
+        assert!(!HANZO_SHELL_CHROME_SCRIPT.contains("[data-slot=\"masthead\"] { display: none"));
+        assert!(!HANZO_SHELL_CHROME_SCRIPT.contains("TEAM_ICON_SVG"));
+        assert!(HANZO_SHELL_CHROME_SCRIPT.contains(r#"data-slot="window-controls""#));
+        assert!(HANZO_SHELL_CHROME_SCRIPT.contains("#121214"));
+        assert!(HANZO_SHELL_CHROME_SCRIPT.contains("start_dragging"));
+        assert!(HANZO_SHELL_CHROME_SCRIPT.contains("toggle_maximize"));
+        assert!(HANZO_SHELL_CHROME_SCRIPT.contains("border-radius: 12px !important;"));
+    }
+
+    #[test]
+    fn default_capability_grants_full_frameless_window_controls_on_local_and_hanzo_origins() {
+        let cap = include_str!("../capabilities/default.json");
+        for perm in [
+            "core:window:allow-start-dragging",
+            "core:window:allow-minimize",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-is-maximized",
+            "core:window:allow-close",
+        ] {
+            assert!(cap.contains(perm), "missing capability {perm}");
+        }
+        assert!(cap.contains("https://hanzo.team/*"));
+        assert!(cap.contains("https://hanzo.ai/*"));
+        assert!(cap.contains("https://*.hanzo.ai/*"));
     }
 }

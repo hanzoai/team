@@ -1,4 +1,5 @@
 /**
+<<<<<<< HEAD
  * WHAT THE PRODUCT CONTAINS. One table, and it is the only one.
  *
  * A surface is a top-level area: the rail switches between them and each owns a
@@ -15,37 +16,72 @@
  * add control below.
  */
 import { Blocks, Bot, Briefcase, MessagesSquare, SquareCheck } from '@hanzogui/lucide-icons-2'
+=======
+ * Core top-level workspace surfaces in Hanzo Team — unified obsidian rail.
+ */
+import {
+  Bot,
+  Brain,
+  Briefcase,
+  Calendar,
+  Database,
+  Home,
+  Inbox,
+  Layers,
+  Mail,
+  MessagesSquare,
+  Phone,
+  Sparkles,
+  SquareCheck,
+  Users,
+} from '@hanzogui/lucide-icons-2'
+>>>>>>> origin/main
 
-/** Any glyph from the icon set. Named off one of them, because the set's own
- *  component type is not exported and restating it here would be a second
- *  spelling of a type we do not own. */
 export type Glyph = typeof SquareCheck
 
 export type Surface = {
-  /** One word. It names the surface everywhere but the address. */
   id: string
-  /** What it is called: the rail's hint, and the navigator's title. */
   label: string
   icon: Glyph
-  /** Its root address. Not derived from the id, because the tracker's screens
-   *  are `/issues` and calling them `/tracker/issues` would say it twice. */
   path: string
 }
 
 export const SURFACES: readonly Surface[] = [
+  { id: 'home', label: 'Home', icon: Home, path: '/home' },
+  { id: 'inbox', label: 'Inbox', icon: Inbox, path: '/inbox' },
+  { id: 'mail', label: 'Mail', icon: Mail, path: '/mail' },
   { id: 'chat', label: 'Chat', icon: MessagesSquare, path: '/chat' },
-  // A hand-off: /bots opens hanzo.bot, where one bot is worked with up close.
-  { id: 'bots', label: 'Bots on hanzo.bot', icon: Bot, path: '/bots' },
-  { id: 'tracker', label: 'Tracker', icon: SquareCheck, path: '/issues' },
+  { id: 'tracker', label: 'Tasks', icon: SquareCheck, path: '/issues' },
+  { id: 'spaces', label: 'Docs', icon: Layers, path: '/spaces' },
+  { id: 'databases', label: 'Databases', icon: Database, path: '/databases' },
+  { id: 'calendar', label: 'Calendar', icon: Calendar, path: '/calendar' },
+  { id: 'agents', label: 'Agents & Routines', icon: Sparkles, path: '/agents' },
+  { id: 'calls', label: 'Calls & HQ', icon: Phone, path: '/calls' },
   { id: 'crm', label: 'CRM', icon: Briefcase, path: '/crm' },
+<<<<<<< HEAD
   { id: 'apps', label: 'Apps & Marketplace', icon: Blocks, path: '/apps' },
+=======
+  { id: 'memory', label: 'Memory', icon: Brain, path: '/memory' },
+  { id: 'people', label: 'People', icon: Users, path: '/people' },
+  { id: 'bots', label: 'Bots', icon: Bot, path: '/bots' },
+>>>>>>> origin/main
 ]
 
-/** Which surface an address is inside. */
 export const surfaceAt = (pathname: string): Surface | undefined =>
   SURFACES.find(
     (s) =>
       pathname === s.path ||
       pathname.startsWith(`${s.path}/`) ||
-      (s.id === 'tracker' && (pathname === '/mine' || pathname.startsWith('/mine/') || pathname === '/projects' || pathname === '/projects/' || pathname.startsWith('/projects/'))),
+      (s.id === 'home' && (pathname === '/overview' || pathname.startsWith('/overview/'))) ||
+      (s.id === 'chat' && (pathname === '/threads' || pathname.startsWith('/threads/'))) ||
+      (s.id === 'calls' && (pathname === '/office' || pathname.startsWith('/office/'))) ||
+      (s.id === 'spaces' && (pathname === '/docs' || pathname.startsWith('/docs/') || pathname === '/canvas' || pathname.startsWith('/canvas/') || pathname === '/studio' || pathname.startsWith('/studio/'))) ||
+      (s.id === 'calendar' && (pathname === '/cal' || pathname.startsWith('/cal/'))) ||
+      (s.id === 'tracker' &&
+        (pathname === '/mine' ||
+          pathname.startsWith('/mine/') ||
+          pathname === '/projects' ||
+          pathname.startsWith('/projects/') ||
+          pathname === '/files' ||
+          pathname.startsWith('/files/'))),
   )

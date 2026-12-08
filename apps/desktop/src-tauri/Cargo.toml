@@ -1,10 +1,17 @@
 [package]
 name = "hanzo-team-desktop"
-version = "0.1.38"
+version = "1.2.6"
 description = "Hanzo Team desktop application"
 authors = ["Hanzo AI, Inc. <dev@hanzo.ai>"]
 license = "MIT"
 edition = "2021"
+
+[[bin]]
+name = "hanzo-team"
+path = "src/main.rs"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2.6", features = [] }

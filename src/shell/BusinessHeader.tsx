@@ -1,52 +1,89 @@
 'use client'
 
 /**
- * BusinessHeader — compact Slack-style top navigation bar (36px) + RailAccountMenu
- * for the bottom-left rail (matching Slack, Hanzo Desktop, and Hanzo Bot).
+ * Top 38px Browser-Style Tab Bar (`#0e0e0e`) + Ctrl+K Command Palette
  *
- * Organization switching lives on the vertical left Rail (`Rail.tsx`), and the
- * user account + preferences live at the bottom-left corner of the Rail.
- * There is NO top-bar app switcher (`H ▾`) and NO duplicate top-bar org/user menu.
+ * Left:   `<` `>` History + Open Workspace Tabs (`[Home ×]` `+`)
+ * Right:  `PanelRight` right-pane toggle + native desktop window controls
  */
-import { DESKTOP_INSET, isDesktopApp } from '~/data/desktop.ts'
+import { DESKTOP_INSET, isDesktopApp, isMacDesktop } from '~/data/desktop.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Input, Popover, Separator, Text, XStack, YStack } from '@hanzo/gui'
 import {
-  ArrowLeft,
   ArrowRight,
   Bot,
+  Briefcase,
+  Building2,
+  Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Component,
+  Database,
+  FileText,
   Hash,
-  LogOut,
-  PanelLeft,
+  Home as HomeIcon,
+  Inbox as InboxIcon,
+  Layers,
+  Mail,
+  MessageSquare,
+  PanelRight,
+  Phone,
   Plus,
   Search,
   Settings,
-  Share2,
+  Smartphone,
+  Sparkles,
   SquareCheck,
-  UserPlus,
+  Users,
+  X,
 } from '@hanzogui/lucide-icons-2'
 import { OrgMark, ThemeToggle } from '@hanzo/ui/product'
-import { botsOf, withPath } from '~/chat/bots.ts'
-import { usePeople, useRooms } from '~/chat/read.ts'
-import { paint, ring, round, state } from '~/theme/theme.ts'
-import { RAIL, STEP } from './measure.ts'
+import { paint, ring } from '~/theme/theme.ts'
+import {
+  openDmWithMember,
+  sendWorkspaceMessage,
+  setPhoneModalOpen,
+  toggleSplitAgentPane,
+  useWorkspace,
+} from '~/workspace/store.ts'
+import { ContextMenu, type ContextMenuItem, type ContextMenuPosition } from './ContextMenu.tsx'
+import { DesktopAppMenu, DesktopWindowControls, dragDesktopWindow, toggleDesktopMaximize } from './DesktopWindowChrome.tsx'
+import { STEP } from './measure.ts'
+import { press } from './press.ts'
+import {
+  activateTab,
+  closeOtherTabs,
+  closeTab,
+  duplicateTab,
+  openNewTab,
+  reorderTabs,
+  useWorkspaceTabs,
+  type TabIconKind,
+} from './tabsStore.ts'
 import { matchTeamShortcut } from './unified.ts'
 
-function displayName(name?: string, email?: string): string {
-  if (name?.trim()) return name.trim()
-  const local = email?.split('@')[0]
-  return local?.trim() || ''
-}
-
-function avatarInitials(name?: string, email?: string): string {
-  const clean = displayName(name, email).replace(/,/g, ' ').trim()
-  if (!clean) return 'HZ'
-  const parts = clean.split(/\s+/).filter(Boolean)
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase()
+function tabIconFor(kind: TabIconKind, active: boolean) {
+  const color = active ? paint.ink : paint.mute
+  switch (kind) {
+    case 'home': return <HomeIcon size={13} color={color} />
+    case 'inbox': return <InboxIcon size={13} color={color} />
+    case 'mail': return <Mail size={13} color={color} />
+    case 'chat': return <MessageSquare size={13} color={color} />
+    case 'tasks': return <SquareCheck size={13} color={color} />
+    case 'docs': return <FileText size={13} color={color} />
+    case 'database': return <Database size={13} color={color} />
+    case 'calendar': return <Calendar size={13} color={color} />
+    case 'agents': return <Sparkles size={13} color={color} />
+    case 'calls': return <Phone size={13} color={color} />
+    case 'office': return <Building2 size={13} color={color} />
+    case 'crm': return <Briefcase size={13} color={color} />
+    case 'canvas': return <Layers size={13} color={color} />
+    case 'studio': return <Component size={13} color={color} />
+    case 'people': return <Users size={13} color={color} />
+    case 'ai': return <Sparkles size={13} color={color} />
+    default: return <HomeIcon size={13} color={color} />
   }
-  return clean.slice(0, 2).toUpperCase()
 }
 
 export type BusinessHeaderAccount = {
@@ -75,39 +112,45 @@ export type BusinessHeaderProps = {
   onNavigate?: (path: string) => void
 }
 
-/** What the omnibar can open besides rooms and bots: surfaces that have real data. */
-const JUMP_SURFACES = [
-  { id: 'chat', label: 'Chat — Channels & threads', desc: 'Workspace channels, threads & teammates', path: '/chat' },
-  { id: 'issues', label: 'Tracker — All issues', desc: 'Kanban board, list & project issues', path: '/issues' },
-  { id: 'projects', label: 'Projects', desc: 'Every project in this space', path: '/projects' },
-  { id: 'crm', label: 'CRM', desc: 'Investors, contacts & pipeline', path: '/crm/investors' },
+const OMNIBOX_WORKSPACES = [
+  { id: 'ws-home', kind: 'surface' as const, label: 'Home — Workspace Briefing', desc: 'Overview, inbox notifications & quick dispatch', path: '/home' },
+  { id: 'ws-inbox', kind: 'surface' as const, label: 'Inbox — Mentions & Approvals', desc: 'Mentions, direct messages & pending approvals', path: '/inbox' },
+  { id: 'ws-mail', kind: 'surface' as const, label: 'Mail — Multi-Account Email Triage', desc: 'Focus / Signal / Noise inbox with keyboard triage', path: '/mail' },
+  { id: 'ws-threads', kind: 'surface' as const, label: 'Threads — Followed Discussions', desc: 'Active channel discussions & replies', path: '/threads' },
+  { id: 'ws-calls', kind: 'surface' as const, label: 'Calls — Recordings & Transcripts', desc: 'Recorded calls, speaker transcripts & AI summaries', path: '/calls' },
+  { id: 'ws-office', kind: 'surface' as const, label: 'Office — Virtual HQ & Live Voice', desc: 'LiveKit rooms, humans & AI agents', path: '/office' },
+  { id: 'ws-work', kind: 'surface' as const, label: 'Tasks — Issues & Kanban Board', desc: 'Tracked issues, projects & objectives', path: '/issues' },
+  { id: 'ws-spaces', kind: 'surface' as const, label: 'Docs & Spaces — Markdown Documents', desc: 'Collaborative markdown docs & @links', path: '/spaces' },
+  { id: 'ws-canvas', kind: 'surface' as const, label: 'Canvas — 2D Spatial Board', desc: 'Draggable notes & linked tasks/docs/channels', path: '/canvas' },
+  { id: 'ws-databases', kind: 'surface' as const, label: 'Databases — Hanzo Base Tables', desc: 'Typed tables & board views', path: '/databases' },
+  { id: 'ws-calendar', kind: 'surface' as const, label: 'Calendar — Schedule & Booking Links', desc: 'Team calendar & agent scheduling', path: '/calendar' },
+  { id: 'ws-agents', kind: 'surface' as const, label: 'Agents — Routines & Skills', desc: 'Scheduled agent routines & reusable skills', path: '/agents' },
+  { id: 'ws-crm', kind: 'surface' as const, label: 'CRM — Companies, People & Deals', desc: 'Customer records & sales pipelines', path: '/crm' },
+  { id: 'ws-memory', kind: 'surface' as const, label: 'Memory — Team Knowledge Graph', desc: 'Workspace docs & agent directory', path: '/memory' },
 ]
 
 export function BusinessHeader({
-  currentOrg,
-  navSpan,
-  navOpen = false,
-  onToggleNav,
-  surfaceTitle,
   leftSlot,
-  children,
   rightSlot,
   onNavigate,
 }: BusinessHeaderProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [barW, setBarW] = useState(() => (typeof window === 'undefined' ? 1200 : window.innerWidth))
-  const compact = barW < 680
+  const [viAnswer, setViAnswer] = useState<string | null>(null)
+  const [dragTabId, setDragTabId] = useState<string | null>(null)
+  const [tabCtx, setTabCtx] = useState<{ tabId: string; pos: ContextMenuPosition } | null>(null)
+  const { channels, roster, spaces, memory, phoneModalOpen } = useWorkspace()
+  const { tabs, activeId } = useWorkspaceTabs()
   const isDesktop = isDesktopApp()
-  const inset = isDesktop ? DESKTOP_INSET : 0
-
-  const orgDisplay = currentOrg?.displayName?.trim() || currentOrg?.name || 'Hanzo AI'
+  const isMac = isMacDesktop()
+  const inset = isDesktop && isMac ? DESKTOP_INSET : 8
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && searchOpen) {
+      if (e.key === 'Escape' && (searchOpen || phoneModalOpen)) {
         e.preventDefault()
         setSearchOpen(false)
+        setPhoneModalOpen(false)
         return
       }
       const action = matchTeamShortcut({
@@ -132,176 +175,341 @@ export function BusinessHeader({
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('hanzo:team-open-command-palette', onOpenPalette)
     }
-  }, [searchOpen])
+  }, [searchOpen, phoneModalOpen])
 
-  const roster = usePeople().data ?? []
-  const rooms = useRooms().data ?? []
   const filteredResults = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const botItems = botsOf(roster).map((p) => ({
-      id: `bot-${p.id}`,
-      kind: 'bot' as const,
-      label: p.name,
-      desc: 'Agent',
-      path: withPath(p),
-    }))
-    const channelItems = rooms
-      .filter((r) => r.kind === 'channel')
-      .map((r) => ({ id: r.id, kind: 'channel' as const, label: `#${r.name}`, desc: r.topic ?? '', path: `/chat/${r.id}` }))
-    const surfaceItems = JUMP_SURFACES.map((s) => ({ ...s, kind: 'surface' as const }))
-    const all = [...channelItems, ...botItems, ...surfaceItems]
-    if (!q) return all.slice(0, 14)
+    const chItems = channels
+      .filter((c) => c.kind === 'channel')
+      .map((c) => ({
+        id: `ch-${c.id}`,
+        kind: 'channel' as const,
+        label: `# ${c.name}`,
+        desc: c.topic,
+        path: `/chat/${c.id}`,
+      }))
+    const botItems = roster
+      .filter((m) => m.bot)
+      .map((m) => ({
+        id: `bot-${m.id}`,
+        kind: 'bot' as const,
+        label: `@${m.handle} (${m.name})`,
+        desc: m.activity,
+        path: `/chat/with-${m.id}`,
+      }))
+    const docItems = [
+      ...spaces.map((s) => ({
+        id: `sp-${s.id}`,
+        kind: 'doc' as const,
+        label: s.title,
+        desc: `Doc · ${s.teamspaceName}`,
+        path: `/spaces/${s.id}`,
+      })),
+      ...memory.map((m) => ({
+        id: `mem-${m.id}`,
+        kind: 'doc' as const,
+        label: m.title,
+        desc: `Memory · ${m.category}`,
+        path: m.targetPath || '/memory',
+      })),
+    ]
+    const all = [...OMNIBOX_WORKSPACES, ...chItems, ...botItems, ...docItems]
+    if (!q) return all.slice(0, 12)
     return all
       .filter((item) => item.label.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q))
-      .slice(0, 14)
-  }, [query, roster, rooms])
+      .slice(0, 12)
+  }, [query, channels, roster, spaces, memory])
 
   const jumpTo = (path: string) => {
     setSearchOpen(false)
     setQuery('')
-    if (onNavigate) {
-      onNavigate(path)
-    } else if (typeof window !== 'undefined') {
-      window.location.assign(path)
+    setViAnswer(null)
+    if (onNavigate) onNavigate(path)
+    else if (typeof window !== 'undefined') window.location.assign(path)
+  }
+
+  const askViNow = async () => {
+    const clean = query.trim()
+    if (!clean) return
+    const targetBot =
+      roster.find((m) => m.bot && m.handle === 'vi') ??
+      roster.find((m) => m.bot)
+    if (targetBot) {
+      setViAnswer(`Sending to @${targetBot.handle}…`)
+      const dmId = await openDmWithMember(targetBot.id).catch(() => null)
+      if (dmId) {
+        await sendWorkspaceMessage(dmId, clean)
+        jumpTo(`/chat/${dmId}`)
+        return
+      }
     }
+    const primaryChannel = channels.find((c) => c.kind === 'channel') ?? channels[0]
+    if (primaryChannel) {
+      await sendWorkspaceMessage(primaryChannel.id, clean)
+      jumpTo(`/chat/${primaryChannel.id}`)
+      return
+    }
+    setViAnswer('No workspace channel or agent available to send to yet.')
   }
 
   return (
-    <XStack
-      render="header"
-      height={38}
-      items="center"
-      shrink={0}
-      style={{ backgroundColor: paint.bar }}
-      onLayout={(e: { nativeEvent: { layout: { width: number } } }) => setBarW(e.nativeEvent.layout.width)}
-      data-testid="hanzo-business-header"
-    >
-      {/* LEFT FRAME SEGMENT: Sidebar toggle centered over the 48px rail (Back/Forward only in desktop windows) */}
+    <>
       <XStack
-        height="100%"
-        width={(navOpen && navSpan ? RAIL + navSpan : RAIL) + inset}
-        minW={(navOpen && navSpan ? RAIL + navSpan : RAIL) + inset}
-        pl={11 + inset}
-        pr={8}
-        gap={2}
+        render="header"
+        height={38}
+        px={8}
         items="center"
+        justify="space-between"
         shrink={0}
+        data-slot="title-bar"
+        data-tauri-drag-region={isDesktop ? '' : undefined}
+        onMouseDown={isDesktop ? dragDesktopWindow : undefined}
+        onDoubleClick={isDesktop ? toggleDesktopMaximize : undefined}
+        style={{
+          backgroundColor: paint.ground,
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
+        }}
+        data-testid="hanzo-business-header"
       >
-        {leftSlot}
-        {onToggleNav ? (
+        {/* LEFT: History (< >) + Browser-style Tab Strip + New Tab (+) — zero duplicate sidebar icon */}
+        <XStack
+          flex={1}
+          minW={0}
+          items="center"
+          gap={4}
+          pl={inset}
+          data-tauri-drag-region={isDesktop ? '' : undefined}
+        >
+          {isDesktop && !isMac ? <DesktopAppMenu onNavigate={jumpTo} /> : null}
+          {leftSlot}
           <XStack
-            role="button"
-            tabIndex={0}
-            cursor="pointer"
+            {...press(() => {
+              if (typeof window !== 'undefined') window.history.back()
+            }, 'Go back')}
+            width={24}
+            height={24}
+            rounded={6}
+            items="center"
+            justify="center"
+            shrink={0}
+            hoverStyle={{ background: paint.hover }}
+            data-tauri-drag-region="false"
+            data-testid="tabbar-back"
+          >
+            <ChevronLeft size={14} color={paint.dim} />
+          </XStack>
+          <XStack
+            {...press(() => {
+              if (typeof window !== 'undefined') window.history.forward()
+            }, 'Go forward')}
+            width={24}
+            height={24}
+            rounded={6}
+            items="center"
+            justify="center"
+            shrink={0}
+            hoverStyle={{ background: paint.hover }}
+            data-tauri-drag-region="false"
+            data-testid="tabbar-forward"
+          >
+            <ChevronRight size={14} color={paint.dim} />
+          </XStack>
+
+          {/* Browser-style Tabs */}
+          <XStack
+            items="center"
+            gap={4}
+            ml={4}
+            flex={1}
+            minW={0}
+            style={{ overflowX: 'auto', scrollbarWidth: 'none' }}
+            data-testid="workspace-tab-strip"
+          >
+            {tabs.map((tab) => {
+              const active = tab.id === activeId
+              const dragProps = {
+                draggable: true,
+                onDragStart: () => setDragTabId(tab.id),
+                onDragOver: (e: { preventDefault?: () => void }) => e.preventDefault?.(),
+                onDrop: () => {
+                  if (dragTabId && dragTabId !== tab.id) reorderTabs(dragTabId, tab.id)
+                  setDragTabId(null)
+                },
+                onDragEnd: () => setDragTabId(null),
+                onContextMenu: (e: { preventDefault?: () => void; clientX?: number; clientY?: number }) => {
+                  e.preventDefault?.()
+                  setTabCtx({ tabId: tab.id, pos: { x: e.clientX ?? 120, y: e.clientY ?? 44 } })
+                },
+              }
+              return (
+                <XStack
+                  key={tab.id}
+                  {...press(() => {
+                    const target = activateTab(tab.id)
+                    if (target) jumpTo(target.path)
+                  }, `Switch to ${tab.title} tab`)}
+                  {...dragProps}
+                  height={28}
+                  minW={120}
+                  maxW={210}
+                  px={10}
+                  rounded={8}
+                  borderWidth={1}
+                  items="center"
+                  justify="space-between"
+                  gap={7}
+                  shrink={0}
+                  opacity={dragTabId === tab.id ? 0.5 : 1}
+                  style={{
+                    backgroundColor: active ? paint.elevated : 'transparent',
+                    borderColor: active ? paint.border : 'transparent',
+                  }}
+                  hoverStyle={active ? undefined : { background: paint.hover }}
+                  data-tauri-drag-region="false"
+                  data-testid={`workspace-tab-${tab.id}`}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <XStack items="center" gap={6} flex={1} minW={0}>
+                    {tabIconFor(tab.icon, active)}
+                    <Text
+                      fontSize={12}
+                      fontWeight={active ? '500' : '400'}
+                      color={active ? paint.ink : paint.mute}
+                      numberOfLines={1}
+                      flex={1}
+                    >
+                      {tab.title}
+                    </Text>
+                  </XStack>
+                  {tabs.length > 1 ? (
+                    <XStack
+                      {...press(() => {
+                        const next = closeTab(tab.id)
+                        if (next && active) jumpTo(next.path)
+                      }, `Close ${tab.title} tab`)}
+                      onClick={(e: { stopPropagation?: () => void }) => e.stopPropagation?.()}
+                      width={16}
+                      height={16}
+                      rounded={4}
+                      items="center"
+                      justify="center"
+                      hoverStyle={{ background: paint.hover }}
+                      data-testid={`workspace-tab-close-${tab.id}`}
+                    >
+                      <X size={11} color={paint.dim} />
+                    </XStack>
+                  ) : null}
+                </XStack>
+              )
+            })}
+
+            {/* + New Tab */}
+            <XStack
+              {...press(() => {
+                const created = openNewTab('/home', 'Home', 'home')
+                jumpTo(created.path)
+              }, 'Open new tab (⌘T)')}
+              width={26}
+              height={26}
+              rounded={7}
+              items="center"
+              justify="center"
+              shrink={0}
+              hoverStyle={{ background: paint.hover }}
+              data-tauri-drag-region="false"
+              data-testid="workspace-tab-new"
+            >
+              <Plus size={14} color={paint.mute} />
+            </XStack>
+          </XStack>
+        </XStack>
+
+        {/* RIGHT: Right Pane Toggle + Native Window Controls */}
+        <XStack
+          items="center"
+          justify="flex-end"
+          gap={4}
+          shrink={0}
+          pl={8}
+          data-tauri-drag-region={isDesktop ? '' : undefined}
+        >
+          {rightSlot}
+          <XStack
+            {...press(() => toggleSplitAgentPane(), 'Toggle right panel (⌘\\)')}
             width={26}
             height={26}
             rounded={6}
             items="center"
             justify="center"
-            hoverStyle={{ bg: '$color3' }}
-            aria-label={navOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-            data-testid="toggle-team-sidebar"
-            onPress={onToggleNav}
+            hoverStyle={{ background: paint.hover }}
+            focusVisibleStyle={ring}
+            data-slot="right-surface-toggle"
+            data-testid="header-right-pane-toggle"
+            data-tauri-drag-region="false"
           >
-            <PanelLeft size={15} color="$color10" />
+            <PanelRight size={15} strokeWidth={1.85} color={paint.mute} />
           </XStack>
-        ) : null}
-        {isDesktop && !compact ? (
-          <>
-            <XStack
-              role="button"
-              tabIndex={0}
-              cursor="pointer"
-              width={26}
-              height={26}
-              rounded={6}
-              items="center"
-              justify="center"
-              hoverStyle={{ bg: '$color3' }}
-              aria-label="Go back"
-              onPress={() => {
-                if (typeof window !== 'undefined') window.history.back()
-              }}
-            >
-              <ArrowLeft size={14} color="$color10" />
-            </XStack>
-            <XStack
-              role="button"
-              tabIndex={0}
-              cursor="pointer"
-              width={26}
-              height={26}
-              rounded={6}
-              items="center"
-              justify="center"
-              hoverStyle={{ bg: '$color3' }}
-              aria-label="Go forward"
-              onPress={() => {
-                if (typeof window !== 'undefined') window.history.forward()
-              }}
-            >
-              <ArrowRight size={14} color="$color10" />
-            </XStack>
-          </>
-        ) : null}
-      </XStack>
-
-      {/* RIGHT CANVAS HEADER SEGMENT: Whisper-quiet context on left; compact ⌘K trigger ONLY when sidebar is collapsed */}
-      <XStack flex={1} height="100%" pl={12} pr={12} gap="$2" items="center" justify="space-between" minW={0}>
-        <XStack items="center" gap={6} minW={0} shrink={1}>
-          <Text fontSize={12.5} fontWeight="600" color="$color11" numberOfLines={1}>
-            {orgDisplay}
-          </Text>
-          {surfaceTitle && !compact ? (
-            <>
-              <Text fontSize={12} color="$color9">
-                /
-              </Text>
-              <Text fontSize={12.5} fontWeight="500" color="$color10" numberOfLines={1}>
-                {surfaceTitle}
-              </Text>
-            </>
-          ) : null}
-        </XStack>
-
-        <XStack items="center" justify="flex-end" gap="$1.5" minW={0} shrink={0}>
-          {children ??
-            (!navOpen ? (
-              <XStack
-                role="button"
-                tabIndex={0}
-                cursor="pointer"
-                height={24}
-                px={compact ? 6 : 7}
-                gap={5}
-                rounded={7}
-                borderWidth={1}
-                items="center"
-                justify="center"
-                style={{ backgroundColor: paint.sidebar, borderColor: paint.rule }}
-                hoverStyle={{ bg: '$color3' }}
-                aria-label={`Search ${orgDisplay} (⌘K)`}
-                data-testid="collapsed-search-trigger"
-                onPress={() => setSearchOpen(true)}
-                onKeyDown={(e: { key?: string; preventDefault?: () => void }) => {
-                  if (e?.key === 'Enter' || e?.key === ' ') {
-                    e.preventDefault?.()
-                    setSearchOpen(true)
-                  }
-                }}
-              >
-                <Search size={12} color="$color10" />
-                {!compact ? (
-                  <Text fontSize={10.5} fontWeight="600" color="$color9">
-                    ⌘K
-                  </Text>
-                ) : null}
-              </XStack>
-            ) : null)}
-          {rightSlot}
+          <DesktopWindowControls />
         </XStack>
       </XStack>
 
+      <ContextMenu
+        pos={tabCtx?.pos ?? null}
+        onClose={() => setTabCtx(null)}
+        items={(() => {
+          if (!tabCtx) return [] as ContextMenuItem[]
+          const target = tabs.find((t) => t.id === tabCtx.tabId)
+          if (!target) return [] as ContextMenuItem[]
+          const items: ContextMenuItem[] = [
+            {
+              id: 'tab-dup',
+              label: 'Duplicate tab',
+              onSelect: () => {
+                const dup = duplicateTab(target.id)
+                if (dup) jumpTo(dup.path)
+              },
+            },
+            {
+              id: 'tab-copy',
+              label: 'Copy link',
+              onSelect: () => {
+                try {
+                  const full = `${window.location.origin}${target.path}`
+                  void navigator.clipboard?.writeText(full)
+                } catch {
+                  /* ignore */
+                }
+              },
+            },
+          ]
+          if (tabs.length > 1) {
+            items.push(
+              {
+                id: 'tab-close',
+                label: 'Close tab',
+                shortcut: '⌘W',
+                dividerBefore: true,
+                onSelect: () => {
+                  const next = closeTab(target.id)
+                  if (next && target.id === activeId) jumpTo(next.path)
+                },
+              },
+              {
+                id: 'tab-close-others',
+                label: 'Close other tabs',
+                onSelect: () => {
+                  const kept = closeOtherTabs(target.id)
+                  if (kept) jumpTo(kept.path)
+                },
+              },
+            )
+          }
+          return items
+        })()}
+      />
+
+      {/* OMNIBOX MODAL */}
       {searchOpen ? (
         <YStack
           position="fixed"
@@ -310,7 +518,7 @@ export function BusinessHeader({
           b={0}
           l={0}
           items="center"
-          pt={72}
+          pt={64}
           px={16}
           style={{ backgroundColor: paint.backdrop, zIndex: 100000 }}
           onPress={() => setSearchOpen(false)}
@@ -318,11 +526,11 @@ export function BusinessHeader({
         >
           <YStack
             role="dialog"
-            aria-label="Jump to channel, bot, or surface"
+            aria-label="Search or ask anything"
             width="100%"
-            maxW={460}
-            p="$2"
-            gap="$2"
+            maxW={520}
+            p={10}
+            gap={8}
             rounded={12}
             borderWidth={1}
             style={{ backgroundColor: paint.sidebar, borderColor: paint.paneEdge }}
@@ -330,45 +538,98 @@ export function BusinessHeader({
             data-testid="team-command-palette"
           >
             <XStack
-              height={34}
-              px="$2.5"
+              height={36}
+              px={10}
               items="center"
-              gap="$2"
+              gap={8}
               rounded={8}
               borderWidth={1}
-              style={{ backgroundColor: paint.ground, borderColor: paint.rule }}
+              style={{ backgroundColor: paint.omnibox, borderColor: paint.omniboxEdge }}
             >
-              <Search size={14} color="$color10" />
+              <Search size={14} color={paint.mute} />
               <Input
                 flex={1}
-                height={30}
+                height={32}
                 fontSize={13}
                 borderWidth={0}
                 bg="transparent"
-                placeholder="Jump to a channel, bot or issue board…"
+                color={paint.ink}
+                placeholder="Search channels, threads, issues, spaces, memory, or ask @vi…"
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={(v: string) => {
+                  setQuery(v)
+                  setViAnswer(null)
+                }}
+                onKeyDown={(e: { key?: string; preventDefault?: () => void }) => {
+                  if (e.key === 'Enter' && query.trim()) {
+                    e.preventDefault?.()
+                    if (filteredResults.length > 0 && !query.trim().startsWith('@vi') && !query.trim().endsWith('?')) {
+                      jumpTo(filteredResults[0]!.path)
+                    } else {
+                      askViNow()
+                    }
+                  }
+                }}
                 autoFocus
               />
-              <Text fontSize={10} fontWeight="600" color="$color9">
+              <Text fontSize={10} fontWeight="600" color={paint.dim}>
                 ESC
               </Text>
             </XStack>
 
-            <YStack gap="$0.5" maxH={340} style={{ overflowY: 'auto' }}>
+            {query.trim() ? (
+              <XStack
+                {...press(askViNow, `Ask @vi: ${query}`)}
+                px={10}
+                py={7}
+                rounded={8}
+                borderWidth={1}
+                items="center"
+                justify="space-between"
+                gap={8}
+                style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                hoverStyle={{ background: paint.hover }}
+              >
+                <XStack items="center" gap={8} flex={1} minW={0}>
+                  <Sparkles size={14} color={paint.ink} />
+                  <Text fontSize={12.5} fontWeight="600" color={paint.ink} numberOfLines={1}>
+                    {`Ask @vi: "${query.trim()}"`}
+                  </Text>
+                </XStack>
+                <ArrowRight size={13} color={paint.mute} />
+              </XStack>
+            ) : null}
+
+            {viAnswer ? (
+              <YStack
+                p={10}
+                rounded={8}
+                borderWidth={1}
+                gap={6}
+                style={{ backgroundColor: paint.panel, borderColor: paint.border }}
+              >
+                <Text fontSize={12.5} color={paint.ink}>
+                  {viAnswer}
+                </Text>
+                <XStack {...press(() => jumpTo('/chat/dm-vi'), 'Open @vi DM')} items="center" gap={4}>
+                  <Text fontSize={11.5} fontWeight="600" color={paint.mute}>
+                    Continue in @vi DM →
+                  </Text>
+                </XStack>
+              </YStack>
+            ) : null}
+
+            <YStack gap={2} maxH={320} style={{ overflowY: 'auto' }}>
               {filteredResults.map((item) => (
                 <XStack
                   key={item.id}
-                  role="menuitem"
-                  tabIndex={0}
-                  cursor="pointer"
+                  {...press(() => jumpTo(item.path), item.label)}
                   items="center"
-                  gap="$2.5"
-                  px="$2.5"
-                  py="$1.5"
+                  gap={10}
+                  px={10}
+                  py={6}
                   rounded={8}
-                  hoverStyle={{ bg: '$color3' }}
-                  onPress={() => jumpTo(item.path)}
+                  hoverStyle={{ background: paint.hover }}
                 >
                   <YStack
                     width={24}
@@ -380,18 +641,20 @@ export function BusinessHeader({
                     shrink={0}
                   >
                     {item.kind === 'bot' ? (
-                      <Bot size={13} color="$color11" />
+                      <Bot size={13} color={paint.mute} />
                     ) : item.kind === 'channel' ? (
-                      <Hash size={13} color="$color11" />
+                      <Hash size={13} color={paint.mute} />
+                    ) : item.kind === 'doc' ? (
+                      <FileText size={13} color={paint.mute} />
                     ) : (
-                      <SquareCheck size={13} color="$color11" />
+                      <SquareCheck size={13} color={paint.mute} />
                     )}
                   </YStack>
                   <YStack flex={1} minW={0}>
-                    <Text fontSize={12} fontWeight="600" color="$color12" numberOfLines={1}>
+                    <Text fontSize={12.5} fontWeight="600" color={paint.ink} numberOfLines={1}>
                       {item.label}
                     </Text>
-                    <Text fontSize={11} color="$color10" numberOfLines={1}>
+                    <Text fontSize={11} color={paint.dim} numberOfLines={1}>
                       {item.desc}
                     </Text>
                   </YStack>
@@ -401,7 +664,83 @@ export function BusinessHeader({
           </YStack>
         </YStack>
       ) : null}
-    </XStack>
+
+      {/* GET HANZO ON YOUR PHONE MODAL */}
+      {phoneModalOpen ? (
+        <YStack
+          position="fixed"
+          t={0}
+          r={0}
+          b={0}
+          l={0}
+          items="center"
+          justify="center"
+          px={16}
+          style={{ backgroundColor: paint.backdrop, zIndex: 100001 }}
+          onPress={() => setPhoneModalOpen(false)}
+        >
+          <YStack
+            role="dialog"
+            aria-label="Get Hanzo on your phone"
+            width="100%"
+            maxW={360}
+            p={18}
+            gap={12}
+            rounded={14}
+            borderWidth={1}
+            style={{ backgroundColor: paint.sidebar, borderColor: paint.paneEdge }}
+            onPress={(e: { stopPropagation?: () => void }) => e.stopPropagation?.()}
+          >
+            <XStack items="center" justify="space-between">
+              <XStack items="center" gap={8}>
+                <Smartphone size={16} color={paint.ink} />
+                <Text fontSize={14} fontWeight="600" color={paint.ink}>
+                  Get Hanzo Team on your phone
+                </Text>
+              </XStack>
+              <XStack {...press(() => setPhoneModalOpen(false), 'Close')} width={24} height={24} items="center" justify="center" rounded={6}>
+                <X size={14} color={paint.dim} />
+              </XStack>
+            </XStack>
+            <Text fontSize={12.5} color={paint.mute}>
+              Approve agent deployments, hop into voice huddles, and review briefings from iOS or Android (hanzo.ai/download#mobile).
+            </Text>
+            <XStack gap={8}>
+              <XStack
+                {...press(() => window.open('https://hanzo.ai/download#mobile', '_blank', 'noopener,noreferrer'), 'Download for iOS')}
+                flex={1}
+                py={8}
+                rounded={8}
+                borderWidth={1}
+                items="center"
+                justify="center"
+                style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                hoverStyle={{ background: paint.hover }}
+              >
+                <Text fontSize={12} fontWeight="600" color={paint.ink}>
+                  iOS App Store
+                </Text>
+              </XStack>
+              <XStack
+                {...press(() => window.open('https://hanzo.ai/download#mobile', '_blank', 'noopener,noreferrer'), 'Download for Android')}
+                flex={1}
+                py={8}
+                rounded={8}
+                borderWidth={1}
+                items="center"
+                justify="center"
+                style={{ backgroundColor: paint.elevated, borderColor: paint.border }}
+                hoverStyle={{ background: paint.hover }}
+              >
+                <Text fontSize={12} fontWeight="600" color={paint.ink}>
+                  Android APK
+                </Text>
+              </XStack>
+            </XStack>
+          </YStack>
+        </YStack>
+      ) : null}
+    </>
   )
 }
 
@@ -425,380 +764,71 @@ export type RailAccountMenuProps = {
   onSignOut?: () => void
 }
 
-/**
- * Bottom-left user account avatar + popover menu (matching Slack, Hanzo Desktop & Hanzo Bot).
- */
 export function RailAccountMenu({
   user,
   currentOrg,
   orgs = [],
   onSelectOrg,
-  onCreateOrg,
-  onConnectOrg,
-  accounts = [],
-  onSwitchAccount,
-  onAddAccount,
   onSettings,
-  onSignOut,
 }: RailAccountMenuProps) {
   const [open, setOpen] = useState(false)
-
-  const orgDisplay = currentOrg?.displayName?.trim() || currentOrg?.name || 'Hanzo AI'
-  const userName = displayName(user?.name, user?.email) || 'Account'
-  const userEmail = user?.email || ''
-  const userSub = user?.sub || ''
-
-  const knownAccounts: BusinessHeaderAccount[] = (() => {
-    const list: BusinessHeaderAccount[] = []
-    const seen = new Set<string>()
-    if (userSub) {
-      seen.add(userSub)
-      list.push({
-        sub: userSub,
-        owner: user?.owner || currentOrg?.name || 'hanzo',
-        name: userName,
-        email: userEmail || undefined,
-        avatar: user?.avatar,
-      })
-    }
-    for (const acc of accounts) {
-      if (acc.sub && !seen.has(acc.sub)) {
-        seen.add(acc.sub)
-        list.push(acc)
-      }
-    }
-    return list
-  })()
+  const userName = user?.name?.trim() || 'Account'
 
   return (
     <Popover open={open} onOpenChange={setOpen} placement="right-end" allowFlip stayInFrame>
       <Popover.Trigger asChild>
         <YStack
-          role="button"
-          tabIndex={0}
-          cursor="pointer"
+          {...press(() => setOpen(!open), `${userName} account`)}
           width={STEP}
           height={STEP}
           rounded={10}
           items="center"
           justify="center"
-          position="relative"
-          style={open ? { backgroundColor: paint.railActive } : undefined}
-          hoverStyle={open ? undefined : { background: '$hover' }}
-          focusVisibleStyle={ring}
-          aria-label={`${userName} · Account & settings`}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          data-testid="rail-account-menu-trigger"
-          onKeyDown={(e: { key?: string; preventDefault?: () => void }) => {
-            if (e?.key === 'Enter' || e?.key === ' ') {
-              e.preventDefault?.()
-              setOpen(!open)
-            }
-          }}
+          hoverStyle={{ background: paint.hover }}
         >
-          {user?.avatar ? (
-            <YStack
-              width={24}
-              height={24}
-              rounded={round.pill}
-              overflow="hidden"
-              items="center"
-              justify="center"
-              style={{ backgroundColor: paint.avatar }}
-            >
-              <img
-                src={user.avatar}
-                alt=""
-                width={24}
-                height={24}
-                style={{ width: 24, height: 24, objectFit: 'cover' }}
-              />
-            </YStack>
-          ) : (
-            <YStack
-              width={24}
-              height={24}
-              rounded={round.pill}
-              items="center"
-              justify="center"
-              style={{ backgroundColor: paint.avatar }}
-            >
-              <Text fontSize={10.5} fontWeight="600" style={{ color: paint.avatarInk }}>
-                {avatarInitials(user?.name, user?.email)}
-              </Text>
-            </YStack>
-          )}
+          <OrgMark org={{ name: userName, logo: user?.avatar }} size={24} />
         </YStack>
       </Popover.Trigger>
-
       <Popover.Content
         role="menu"
-        aria-label="Account menu"
         borderWidth={1}
-        elevation="$4"
-        p="$2"
-        width={300}
-        bg="$background"
-        borderColor="$borderColor"
-        rounded="$4"
-        style={{ zIndex: 100000 }}
+        p={10}
+        width={240}
+        rounded={10}
+        style={{ backgroundColor: paint.sidebar, borderColor: paint.paneEdge, zIndex: 100000 }}
       >
-        <YStack gap="$1" width="100%">
-          {/* Active Identity Header */}
-          <XStack items="center" gap="$2.5" px="$2" py="$2" rounded="$3" bg="$color2">
-            <OrgMark org={{ name: userName, logo: user?.avatar }} size={36} />
-            <YStack flex={1} minW={0} gap={1}>
-              <Text fontSize="$3" fontWeight="700" color="$color12" numberOfLines={1}>
-                {userName}
-              </Text>
-              {userEmail && userEmail !== userName ? (
-                <Text fontSize="$1" color="$color10" numberOfLines={1}>
-                  {userEmail}
-                </Text>
-              ) : null}
-              <XStack items="center" gap="$1.5" mt={2}>
-                <YStack width={6} height={6} rounded={round.pill} style={{ backgroundColor: state.done }} />
-                <Text fontSize={11} fontWeight="600" color="$color10">
-                  Active · {orgDisplay}
-                </Text>
+        <YStack gap={6}>
+          <Text fontSize={13} fontWeight="600" color={paint.ink}>{userName}</Text>
+          <Separator borderColor={paint.rule} />
+          {orgs.map((o) => {
+            const active = o.name === currentOrg?.name
+            return (
+              <XStack
+                key={o.name}
+                {...press(() => {
+                  setOpen(false)
+                  onSelectOrg?.(o.name)
+                }, o.displayName || o.name)}
+                px={8}
+                py={5}
+                rounded={6}
+                items="center"
+                justify="space-between"
+              >
+                <Text fontSize={12.5} color={paint.ink}>{o.displayName || o.name}</Text>
+                {active ? <Check size={13} color={paint.ink} /> : null}
               </XStack>
-            </YStack>
+            )
+          })}
+          <XStack items="center" justify="space-between" px={8} py={4}>
+            <Text fontSize={12} color={paint.mute}>Theme</Text>
+            <ThemeToggle />
           </XStack>
-
-          <Separator borderColor="$borderColor" my="$1" />
-
-          {/* Switch account */}
-          <YStack gap="$0.5">
-            <XStack px="$2" py="$1" items="center" justify="space-between">
-              <Text fontSize="$1" fontWeight="700" color="$color10" textTransform="uppercase" letterSpacing={0.5}>
-                Switch account
-              </Text>
-              <Text fontSize={11} color="$color9">
-                Identities
-              </Text>
+          {onSettings ? (
+            <XStack {...press(() => { setOpen(false); onSettings() }, 'Settings')} px={8} py={5} gap={6} items="center">
+              <Settings size={13} color={paint.mute} />
+              <Text fontSize={12.5} color={paint.ink}>Settings</Text>
             </XStack>
-
-            {knownAccounts.map((acc) => {
-              const isCurrent = Boolean(userSub && acc.sub === userSub)
-              const accName = acc.name || acc.email || acc.sub
-              return (
-                <XStack
-                  key={acc.sub}
-                  role="menuitem"
-                  aria-checked={isCurrent}
-                  tabIndex={0}
-                  cursor="pointer"
-                  items="center"
-                  gap="$2.5"
-                  px="$2"
-                  py="$1.5"
-                  rounded="$3"
-                  bg={isCurrent ? '$color3' : 'transparent'}
-                  hoverStyle={{ bg: '$color3' }}
-                  onPress={() => {
-                    setOpen(false)
-                    if (!isCurrent) onSwitchAccount?.(acc)
-                  }}
-                >
-                  <OrgMark org={{ name: accName, logo: acc.avatar }} size={24} />
-                  <YStack flex={1} minW={0}>
-                    <Text fontSize="$2" fontWeight={isCurrent ? '600' : '500'} color="$color12" numberOfLines={1}>
-                      {accName}
-                    </Text>
-                    <Text fontSize="$1" color="$color10" numberOfLines={1}>
-                      {acc.email && acc.email !== accName ? acc.email : isCurrent ? 'Current account' : `Identity · ${acc.owner}`}
-                    </Text>
-                  </YStack>
-                  {isCurrent ? <Check size={14} color="$color12" /> : null}
-                </XStack>
-              )
-            })}
-
-            {onAddAccount ? (
-              <XStack
-                role="menuitem"
-                tabIndex={0}
-                cursor="pointer"
-                items="center"
-                gap="$2.5"
-                px="$2"
-                py="$1.5"
-                rounded="$3"
-                hoverStyle={{ bg: '$color3' }}
-                onPress={() => {
-                  setOpen(false)
-                  onAddAccount()
-                }}
-              >
-                <YStack width={24} height={24} rounded={round.pill} bg="$color3" items="center" justify="center">
-                  <UserPlus size={13} color="$color11" />
-                </YStack>
-                <Text fontSize="$2" fontWeight="500" color="$color12">
-                  Add another account
-                </Text>
-              </XStack>
-            ) : null}
-          </YStack>
-
-          <Separator borderColor="$borderColor" my="$1" />
-
-          {/* Switch organization */}
-          <YStack gap="$0.5">
-            <XStack px="$2" py="$1" items="center" justify="space-between">
-              <Text fontSize="$1" fontWeight="700" color="$color10" textTransform="uppercase" letterSpacing={0.5}>
-                Switch organization
-              </Text>
-              <Text fontSize={11} color="$color9">
-                {orgDisplay}
-              </Text>
-            </XStack>
-
-            {orgs.slice(0, 5).map((o) => {
-              const active = o.name === currentOrg?.name
-              const label = o.displayName?.trim() || o.name
-              return (
-                <XStack
-                  key={o.name}
-                  role="menuitem"
-                  aria-checked={active}
-                  tabIndex={0}
-                  cursor="pointer"
-                  items="center"
-                  gap="$2.5"
-                  px="$2"
-                  py="$1.5"
-                  rounded="$3"
-                  bg={active ? '$color3' : 'transparent'}
-                  hoverStyle={{ bg: '$color3' }}
-                  onPress={() => {
-                    setOpen(false)
-                    if (!active) onSelectOrg?.(o.name)
-                  }}
-                >
-                  <OrgMark org={{ name: label, logo: o.logo }} size={20} />
-                  <Text flex={1} fontSize="$2" fontWeight={active ? '600' : '500'} color="$color12" numberOfLines={1}>
-                    {label}
-                  </Text>
-                  {active ? <Check size={14} color="$color12" /> : null}
-                </XStack>
-              )
-            })}
-
-            {onCreateOrg ? (
-              <XStack
-                role="menuitem"
-                tabIndex={0}
-                cursor="pointer"
-                items="center"
-                gap="$2.5"
-                px="$2"
-                py="$1.5"
-                rounded="$3"
-                hoverStyle={{ bg: '$color3' }}
-                onPress={() => {
-                  setOpen(false)
-                  onCreateOrg()
-                }}
-              >
-                <YStack width={20} height={20} rounded={round.field} bg="$color3" items="center" justify="center">
-                  <Plus size={12} color="$color11" />
-                </YStack>
-                <Text fontSize="$2" fontWeight="500" color="$color12">
-                  Create new organization…
-                </Text>
-              </XStack>
-            ) : null}
-
-            {onConnectOrg ? (
-              <XStack
-                role="menuitem"
-                tabIndex={0}
-                cursor="pointer"
-                items="center"
-                gap="$2.5"
-                px="$2"
-                py="$1.5"
-                rounded="$3"
-                hoverStyle={{ bg: '$color3' }}
-                onPress={() => {
-                  setOpen(false)
-                  onConnectOrg()
-                }}
-              >
-                <YStack width={20} height={20} rounded={round.field} bg="$color3" items="center" justify="center">
-                  <Share2 size={12} color="$color11" />
-                </YStack>
-                <Text fontSize="$2" fontWeight="500" color="$color12">
-                  Hanzo Connect (share channel)…
-                </Text>
-              </XStack>
-            ) : null}
-          </YStack>
-
-          <Separator borderColor="$borderColor" my="$1" />
-
-          {/* Preferences & Theme */}
-          <YStack gap="$0.5">
-            <XStack items="center" justify="space-between" px="$2" py="$1.5" rounded="$3">
-              <Text fontSize="$2" color="$color12">
-                Theme
-              </Text>
-              <ThemeToggle />
-            </XStack>
-
-            {onSettings ? (
-              <XStack
-                role="menuitem"
-                tabIndex={0}
-                cursor="pointer"
-                items="center"
-                gap="$2.5"
-                px="$2"
-                py="$1.5"
-                rounded="$3"
-                hoverStyle={{ bg: '$color3' }}
-                onPress={() => {
-                  setOpen(false)
-                  onSettings()
-                }}
-              >
-                <Settings size={15} color="$color10" />
-                <Text flex={1} fontSize="$2" color="$color12">
-                  Settings & Preferences
-                </Text>
-                <Text fontSize={11} color="$color9">
-                  ⌘,
-                </Text>
-              </XStack>
-            ) : null}
-          </YStack>
-
-          {/* Sign out */}
-          {onSignOut ? (
-            <>
-              <Separator borderColor="$borderColor" my="$1" />
-              <XStack
-                role="menuitem"
-                tabIndex={0}
-                cursor="pointer"
-                items="center"
-                gap="$2.5"
-                px="$2"
-                py="$1.5"
-                rounded="$3"
-                hoverStyle={{ bg: '$color3' }}
-                onPress={() => {
-                  setOpen(false)
-                  onSignOut()
-                }}
-              >
-                <LogOut size={15} color={paint.alert} />
-                <Text fontSize="$2" fontWeight="500" style={{ color: paint.alert }}>
-                  Sign out
-                </Text>
-              </XStack>
-            </>
           ) : null}
         </YStack>
       </Popover.Content>

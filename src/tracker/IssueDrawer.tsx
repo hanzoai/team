@@ -11,9 +11,13 @@ import { useNavigate } from 'react-router'
 import { Badge, Button, Input, ScrollArea, Separator, SizableText, XStack, YStack } from '@hanzo/ui'
 import {
   Bot,
+  Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ExternalLink,
   FileCheck2,
+  History,
   Plus,
   RotateCcw,
   Send,
@@ -27,20 +31,28 @@ import {
 import { useSession } from '~/data/session.tsx'
 import {
   approvalLabel,
-  approveHandoff,
   createHandoff,
   formatHandoff,
+  handoffNextAction,
   issueHandoffPatch,
   parseHandoff,
-  requestChanges,
   submitDeliverable,
 } from '~/handoff/handoff.ts'
+import { approveHandoffRecord, requestHandoffChanges } from '~/handoff/store.ts'
 import { setAsideKind, showAside } from '~/shell/aside.ts'
 import { caps, paint, ring, round, rung, state } from '~/theme/theme.ts'
-import { NAME, PRIORITY, STATUS, type Issue, type IssuePatch, type Person, type Priority, type Source, type Status } from './board/model.ts'
+import { NAME, PRIORITY, STATUS, type Issue, type IssuePatch, type Person, type Source } from './board/model.ts'
 import { People } from './board/People.tsx'
 import { Ring } from './board/Ring.tsx'
 import { dot, tone } from './board/tone.ts'
+import {
+  chatSourceHref,
+  formatChatSource,
+  fromDateInput,
+  parseChatSource,
+  toDateInput,
+  type ChatSource,
+} from './source.ts'
 
 const AVAILABLE_LABELS = [
   'Backend',
@@ -69,35 +81,58 @@ export function IssueDrawer({
   people: Person[]
   onClose: () => void
 }) {
+  const navigate = useNavigate()
   const { who } = useSession()
   const actorName = who?.label || who?.name || 'Teammate'
   const parsed = useMemo(() => parseHandoff(issue.description), [issue.description])
+  const parsedSource = useMemo(() => parseChatSource(parsed.body), [parsed.body])
   const handoff = parsed.handoff
+  const chatSource: ChatSource | null =
+    parsedSource.source ??
+    (handoff?.sourceRoomId && handoff?.sourceRoomName
+      ? { roomId: handoff.sourceRoomId, roomName: handoff.sourceRoomName, messageId: handoff.sourceMessageId }
+      : null)
 
   const [title, setTitle] = useState(issue.title)
-  const [description, setDescription] = useState(parsed.body)
+  const [description, setDescription] = useState(parsedSource.body)
+  const [dueDateStr, setDueDateStr] = useState(toDateInput(issue.dueDate))
   const [customTag, setCustomTag] = useState('')
   const [savedNotice, setSavedNotice] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const [noOwner, setNoOwner] = useState(false)
   const [approvalRequired, setApprovalRequired] = useState(handoff?.approvalRequired ?? true)
+  const [handoffNextActionInput, setHandoffNextActionInput] = useState('')
   const [deliverableSummary, setDeliverableSummary] = useState(handoff?.deliverable?.summary ?? '')
   const [deliverableArtifact, setDeliverableArtifact] = useState(handoff?.deliverable?.artifact ?? '')
+  const [showPriorVersions, setShowPriorVersions] = useState(false)
   const [reviewNote, setReviewNote] = useState('')
+  const [reviewing, setReviewing] = useState<'approve' | 'changes' | null>(null)
+  const [reviewFailed, setReviewFailed] = useState<string | null>(null)
+
+  useEffect(() => {
+    setReviewFailed(null)
+  }, [issue.id])
 
   useEffect(() => {
     setTitle(issue.title)
-    setDescription(parsed.body)
+    setDescription(parsedSource.body)
+    setDueDateStr(toDateInput(issue.dueDate))
     setApprovalRequired(parsed.handoff?.approvalRequired ?? true)
     setDeliverableSummary(parsed.handoff?.deliverable?.summary ?? '')
     setDeliverableArtifact(parsed.handoff?.deliverable?.artifact ?? '')
-  }, [issue.id, issue.title, parsed.body, parsed.handoff])
+  }, [issue.id, issue.title, issue.dueDate, parsedSource.body, parsed.handoff])
+
+  const bodyWithSource = (raw: string) => formatChatSource(raw, parsedSource.source)
   // A question asked about one issue is not asked about the next one opened.
   useEffect(() => {
     setConfirming(false)
     setRefused(null)
     setReviewNote('')
+    setHandoffNextActionInput('')
+    setShowPriorVersions(false)
+    setNoOwner(false)
   }, [issue.id])
 
   const removeIssue = async () => {
@@ -128,11 +163,12 @@ export function IssueDrawer({
     const nextTitle = title.trim() || issue.title
     patchIssue({
       title: nextTitle,
-      description: formatHandoff(description, handoff),
+      description: formatHandoff(bodyWithSource(description), handoff),
     })
   }
 
   const handOffTo = (person: Person) => {
+    setNoOwner(false)
     const meta = createHandoff({
       owner: {
         id: person.id,
@@ -142,8 +178,17 @@ export function IssueDrawer({
       },
       handedOffBy: actorName,
       approvalRequired,
+      nextAction: handoffNextActionInput.trim() || undefined,
+      ...(chatSource
+        ? {
+            sourceRoomId: chatSource.roomId,
+            sourceRoomName: chatSource.roomName,
+            sourceMessageId: chatSource.messageId,
+          }
+        : {}),
     })
-    patchIssue(issueHandoffPatch(issue, meta, description))
+    patchIssue(issueHandoffPatch(issue, meta, bodyWithSource(description)))
+    setHandoffNextActionInput('')
     if (approvalRequired) {
       setAsideKind('inbox')
       showAside()
@@ -154,48 +199,60 @@ export function IssueDrawer({
     const clean = deliverableSummary.trim()
     if (!clean) return
     const assignee = issue.people[0]
+    // No handoff and nobody assigned: no owner to record it for. Never invent one.
+    if (!handoff && !assignee) return setNoOwner(true)
     const base =
       handoff ??
       createHandoff({
         owner: {
-          id: assignee?.id ?? 'owner',
-          name: assignee?.name ?? actorName,
+          id: assignee!.id,
+          name: assignee!.name,
           kind: assignee?.bot ? 'bot' : 'person',
           face: assignee?.face,
         },
         handedOffBy: actorName,
         approvalRequired,
+        ...(chatSource
+          ? {
+              sourceRoomId: chatSource.roomId,
+              sourceRoomName: chatSource.roomName,
+              sourceMessageId: chatSource.messageId,
+            }
+          : {}),
       })
     const next = submitDeliverable(base, {
       summary: clean,
       artifact: deliverableArtifact.trim() || undefined,
       completedBy: base.owner.name,
     })
-    patchIssue(issueHandoffPatch(issue, next, description))
+    patchIssue(issueHandoffPatch(issue, next, bodyWithSource(description)))
     if (next.approvalState === 'pending') {
       setAsideKind('inbox')
       showAside()
     }
   }
 
-  const onApprove = () => {
-    if (!handoff) return
-    const next = approveHandoff(handoff, {
-      approvedBy: actorName,
-      note: reviewNote.trim() || undefined,
-    })
-    patchIssue(issueHandoffPatch(issue, next, description))
-    setReviewNote('')
-  }
-
-  const onRequestChanges = () => {
-    if (!handoff) return
-    const next = requestChanges(handoff, {
-      reviewedBy: actorName,
-      note: reviewNote.trim() || 'Please revise and resubmit.',
-    })
-    patchIssue(issueHandoffPatch(issue, next, description))
-    setReviewNote('')
+  /** A review goes through the handoff store, the one approve path the inbox uses too. */
+  const review = async (kind: 'approve' | 'changes') => {
+    if (!handoff || reviewing) return
+    setReviewing(kind)
+    setReviewFailed(null)
+    try {
+      const note = reviewNote.trim()
+      if (kind === 'approve') {
+        await approveHandoffRecord(`issue:${issue.id}`, { approvedBy: actorName, note: note || undefined })
+      } else {
+        await requestHandoffChanges(`issue:${issue.id}`, {
+          reviewedBy: actorName,
+          note: note || 'Please revise and resubmit.',
+        })
+      }
+      setReviewNote('')
+    } catch (err) {
+      setReviewFailed(err instanceof Error && err.message ? err.message : 'The review was not saved.')
+    } finally {
+      setReviewing(null)
+    }
   }
 
   const toggleLabel = (label: string) => {
@@ -218,7 +275,9 @@ export function IssueDrawer({
   return (
     <YStack
       data-slot="issue-drawer"
-      width={420}
+      width="100%"
+      maxW={420}
+      $md={{ width: 420 }}
       shrink={0}
       borderLeftWidth={1}
       borderColor="$edge"
@@ -396,6 +455,83 @@ export function IssueDrawer({
             </XStack>
           </YStack>
 
+          {/* Source conversation link */}
+          {chatSource ? (
+            <XStack
+              role="button"
+              tabIndex={0}
+              cursor="pointer"
+              px={10}
+              py={6}
+              rounded={round.field}
+              bg="$raised"
+              borderWidth={1}
+              borderColor="$edge"
+              items="center"
+              justify="space-between"
+              gap={8}
+              hoverStyle={{ background: '$hover' }}
+              focusVisibleStyle={ring}
+              onPress={() => navigate(chatSourceHref(chatSource))}
+            >
+              <SizableText fontSize={rung.small} color="$ink" numberOfLines={1}>
+                {`Created from ${chatSource.roomName}`}
+              </SizableText>
+              <XStack items="center" gap={4} shrink={0}>
+                <SizableText fontSize={rung.chip} color="$soft">
+                  Open chat
+                </SizableText>
+                <ExternalLink size={12} color="$soft" />
+              </XStack>
+            </XStack>
+          ) : null}
+
+          {/* Due Date */}
+          <YStack gap={8}>
+            <XStack items="center" justify="space-between">
+              <XStack items="center" gap={6}>
+                <Calendar size={12} color="$dim" />
+                <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
+                  Due Date
+                </SizableText>
+              </XStack>
+              {dueDateStr ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  height={20}
+                  px={6}
+                  onPress={() => {
+                    setDueDateStr('')
+                    patchIssue({ dueDate: null })
+                  }}
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </XStack>
+            <input
+              type="date"
+              aria-label="Due date"
+              value={dueDateStr}
+              onChange={(e) => {
+                const next = e.target.value
+                setDueDateStr(next)
+                patchIssue({ dueDate: fromDateInput(next) })
+              }}
+              style={{
+                height: 32,
+                padding: '0 10px',
+                borderRadius: 6,
+                border: `1px solid ${paint.rule}`,
+                backgroundColor: paint.card,
+                color: paint.ink,
+                fontSize: 12,
+                width: '100%',
+              }}
+            />
+          </YStack>
+
           {/* Priority Selector */}
           <YStack gap={8}>
             <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
@@ -532,6 +668,16 @@ export function IssueDrawer({
                 )
               })}
             </XStack>
+            <Input
+              data-testid="drawer-handoff-next-action"
+              height={28}
+              fontSize={11}
+              placeholder="Optional next action when handing off..."
+              value={handoffNextActionInput}
+              onChangeText={setHandoffNextActionInput}
+              bg="$raised"
+              borderColor="$edge"
+            />
           </YStack>
 
           {/* Approval Gate & Resulting Deliverable */}
@@ -579,9 +725,14 @@ export function IssueDrawer({
             </XStack>
 
             {handoff ? (
-              <SizableText fontSize={rung.small} color="$soft">
-                {`Owned by ${handoff.owner.kind === 'bot' ? `@${handoff.owner.name}` : handoff.owner.name} · handed off by ${handoff.handedOffBy}`}
-              </SizableText>
+              <YStack gap={3}>
+                <SizableText fontSize={rung.small} color="$soft">
+                  {`Owned by ${handoff.owner.kind === 'bot' ? `@${handoff.owner.name}` : handoff.owner.name} · handed off by ${handoff.handedOffBy}`}
+                </SizableText>
+                <SizableText data-testid="drawer-next-action" fontSize={rung.chip} fontWeight="600" color="$ink">
+                  {`Next action: ${handoffNextAction(handoff)}`}
+                </SizableText>
+              </YStack>
             ) : (
               <SizableText fontSize={rung.small} color="$soft">
                 Pick a teammate or @bot above to hand off work, attach a deliverable, and route it to the Approval Inbox.
@@ -589,25 +740,96 @@ export function IssueDrawer({
             )}
 
             {handoff?.deliverable ? (
-              <YStack p={10} gap={4} rounded={round.field} bg="$panel" borderWidth={1} borderColor="$edge">
-                <XStack items="center" justify="space-between" gap={6}>
-                  <XStack items="center" gap={5}>
-                    <FileCheck2 size={13} color={handoff.deliverable.verified ? state.done : paint.ink} />
-                    <SizableText fontSize={rung.chip} fontWeight="700" color="$ink">
-                      {handoff.deliverable.verified ? 'Verified deliverable' : 'Submitted deliverable'}
+              <YStack gap={6}>
+                <YStack p={10} gap={4} rounded={round.field} bg="$panel" borderWidth={1} borderColor="$edge">
+                  <XStack items="center" justify="space-between" gap={6}>
+                    <XStack items="center" gap={5}>
+                      <FileCheck2 size={13} color={handoff.deliverable.verified ? state.done : paint.ink} />
+                      <SizableText fontSize={rung.chip} fontWeight="700" color="$ink">
+                        {handoff.deliverable.verified ? 'Verified deliverable' : 'Submitted deliverable'}
+                      </SizableText>
+                      <XStack px={6} py={1} rounded={round.pill} bg="$raised" borderWidth={1} borderColor="$edge">
+                        <SizableText fontSize={rung.chip} fontWeight="700" color="$ink">
+                          {`Latest · v${handoff.deliverable.version ?? 1}`}
+                        </SizableText>
+                      </XStack>
+                    </XStack>
+                    <SizableText fontSize={rung.chip} color="$dim">
+                      {handoff.deliverable.completedBy}
                     </SizableText>
                   </XStack>
-                  <SizableText fontSize={rung.chip} color="$dim">
-                    {handoff.deliverable.completedBy}
+                  <SizableText fontSize={rung.small} color="$ink">
+                    {handoff.deliverable.summary}
                   </SizableText>
-                </XStack>
-                <SizableText fontSize={rung.small} color="$ink">
-                  {handoff.deliverable.summary}
-                </SizableText>
-                {handoff.deliverable.artifact ? (
-                  <SizableText fontSize={rung.chip} style={{ color: paint.accent }} numberOfLines={1}>
-                    {handoff.deliverable.artifact}
-                  </SizableText>
+                  {handoff.deliverable.artifact ? (
+                    <SizableText fontSize={rung.chip} style={{ color: paint.accent }} numberOfLines={1}>
+                      {handoff.deliverable.artifact}
+                    </SizableText>
+                  ) : null}
+                </YStack>
+
+                {handoff.deliverableHistory && handoff.deliverableHistory.length > 0 ? (
+                  <YStack gap={5}>
+                    <XStack
+                      role="button"
+                      tabIndex={0}
+                      cursor="pointer"
+                      items="center"
+                      gap={5}
+                      self="flex-start"
+                      px={7}
+                      py={3}
+                      rounded={round.field}
+                      bg="$panel"
+                      borderWidth={1}
+                      borderColor="$edge"
+                      focusVisibleStyle={ring}
+                      onPress={() => setShowPriorVersions((v) => !v)}
+                    >
+                      <History size={11} color="$soft" />
+                      <SizableText fontSize={rung.chip} fontWeight="600" color="$soft">
+                        {`Prior versions (${handoff.deliverableHistory.length})`}
+                      </SizableText>
+                      <ChevronDown
+                        size={11}
+                        color="$soft"
+                        style={{ transform: showPriorVersions ? 'rotate(180deg)' : 'rotate(0deg)' }}
+                      />
+                    </XStack>
+
+                    {showPriorVersions ? (
+                      <YStack gap={5} pl={8} borderLeftWidth={2} borderColor="$edge">
+                        {[...handoff.deliverableHistory].reverse().map((prior) => (
+                          <YStack
+                            key={`v-${prior.version}`}
+                            p={8}
+                            gap={3}
+                            rounded={round.field}
+                            bg="$panel"
+                            borderWidth={1}
+                            borderColor="$edge"
+                          >
+                            <XStack items="center" justify="space-between" gap={6}>
+                              <SizableText fontSize={rung.chip} fontWeight="700" color="$soft">
+                                {`v${prior.version} · ${prior.verified ? 'Verified' : 'Unverified'}`}
+                              </SizableText>
+                              <SizableText fontSize={rung.chip} color="$dim">
+                                {prior.completedBy}
+                              </SizableText>
+                            </XStack>
+                            <SizableText fontSize={rung.chip} color="$ink">
+                              {prior.summary}
+                            </SizableText>
+                            {prior.artifact ? (
+                              <SizableText fontSize={rung.chip} color="$soft" numberOfLines={1}>
+                                {prior.artifact}
+                              </SizableText>
+                            ) : null}
+                          </YStack>
+                        ))}
+                      </YStack>
+                    ) : null}
+                  </YStack>
                 ) : null}
               </YStack>
             ) : null}
@@ -654,10 +876,15 @@ export function IssueDrawer({
                   </SizableText>
                 </Button>
               </XStack>
+              {noOwner && !issue.people[0] ? (
+                <SizableText data-testid="drawer-no-owner" role="alert" fontSize={rung.chip} color="$soft">
+                  Assign this issue to someone before recording a result. Nothing was saved.
+                </SizableText>
+              ) : null}
             </YStack>
 
             {/* Reviewer Approval Controls */}
-            {handoff && handoff.approvalState !== 'approved' ? (
+            {handoff && handoff.approvalState === 'pending' ? (
               <YStack gap={6} pt={4} borderTopWidth={1} borderColor="$edge">
                 <Input
                   height={28}
@@ -668,6 +895,11 @@ export function IssueDrawer({
                   bg="$panel"
                   borderColor="$edge"
                 />
+                {reviewFailed ? (
+                  <SizableText data-testid="drawer-review-error" role="alert" fontSize={rung.chip} style={{ color: paint.alert }}>
+                    {`Save failed: ${reviewFailed}`}
+                  </SizableText>
+                ) : null}
                 <XStack gap={8}>
                   <Button
                     data-testid="drawer-approve-handoff"
@@ -675,11 +907,12 @@ export function IssueDrawer({
                     height={28}
                     flex={1}
                     style={{ backgroundColor: state.done }}
-                    onPress={onApprove}
+                    disabled={reviewing !== null}
+                    onPress={() => void review('approve')}
                   >
                     <CheckCircle2 size={13} color={paint.ground} />
                     <SizableText fontSize={rung.chip} fontWeight="700" style={{ color: paint.ground }}>
-                      Approve & Complete
+                      {reviewing === 'approve' ? 'Saving…' : 'Approve & Complete'}
                     </SizableText>
                   </Button>
                   <Button
@@ -687,11 +920,12 @@ export function IssueDrawer({
                     size="xs"
                     height={28}
                     variant="outline"
-                    onPress={onRequestChanges}
+                    disabled={reviewing !== null}
+                    onPress={() => void review('changes')}
                   >
                     <RotateCcw size={12} />
                     <SizableText fontSize={rung.chip} fontWeight="600" color="$ink">
-                      Request changes
+                      {reviewing === 'changes' ? 'Saving…' : 'Request changes'}
                     </SizableText>
                   </Button>
                 </XStack>
@@ -759,353 +993,5 @@ export function IssueDrawer({
   )
 }
 
-/** A project the new-issue form can file into. */
-export type Choice = { id: string; name: string; identifier: string }
 
-export function NewIssueModal({
-  initialStatus = 'backlog',
-  people,
-  projects,
-  onCreate,
-  onClose,
-}: {
-  initialStatus?: Status
-  people: Person[]
-  /**
-   * The projects to choose between, on a board that spans them all. Absent on
-   * a project's own board, where the project is already the answer.
-   */
-  projects?: readonly Choice[]
-  onCreate: (status: Status, title: string, patch: IssuePatch) => Promise<void>
-  onClose: () => void
-}) {
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [status, setStatus] = useState<Status>(initialStatus)
-  const [priority, setPriority] = useState<Priority>('medium')
-  const [assigneeId, setAssigneeId] = useState<string | null>(people[0]?.id ?? null)
-  const [labels, setLabels] = useState<string[]>(['Feature'])
-  const navigate = useNavigate()
-  const [project, setProject] = useState<string | null>(projects?.[0]?.id ?? null)
-  const [submitting, setSubmitting] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
-
-  // The list can arrive after the form opens; take its first project then.
-  useEffect(() => {
-    if (projects && !projects.some((p) => p.id === project)) setProject(projects[0]?.id ?? null)
-  }, [projects, project])
-
-  const placed = !projects || !!project
-
-  const toggleLabel = (l: string) => {
-    setLabels((prev) => (prev.includes(l) ? prev.filter((x) => x !== l) : [...prev, l]))
-  }
-
-  const submit = async () => {
-    const clean = title.trim()
-    if (!clean || !placed || submitting) return
-    setSubmitting(true)
-    setFailed(null)
-    try {
-      await onCreate(status, clean, {
-        description: description.trim() || undefined,
-        priority,
-        assigneeId,
-        labels,
-        ...(projects && project ? { project } : {}),
-      })
-      onClose()
-    } catch (e) {
-      setFailed(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  return (
-    <YStack
-      position="fixed"
-      t={0}
-      l={0}
-      r={0}
-      b={0}
-      z={1000}
-      bg={paint.ground}
-      items="center"
-      justify="center"
-      p={16}
-    >
-      <YStack
-        width="100%"
-        maxW={520}
-        rounded={round.card}
-        borderWidth={1}
-        borderColor="$edge"
-        bg="$panel"
-        overflow="hidden"
-      >
-        <XStack
-          height={46}
-          px={16}
-          items="center"
-          justify="space-between"
-          borderBottomWidth={1}
-          borderColor="$edge"
-        >
-          <XStack items="center" gap={8}>
-            <Bot size={15} color="$ink" />
-            <SizableText fontSize={rung.body} fontWeight="700" color="$ink">
-              Create New Issue
-            </SizableText>
-          </XStack>
-          <Button variant="ghost" size="icon-sm" aria-label="Close modal" onPress={onClose}>
-            <X size={15} color="$soft" />
-          </Button>
-        </XStack>
-
-        <YStack p={16} gap={14}>
-          {projects ? (
-            <YStack gap={6}>
-              <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-                Project
-              </SizableText>
-              {projects.length === 0 ? (
-                <XStack items="center" justify="space-between" gap={8} flexWrap="wrap">
-                  <SizableText fontSize={rung.small} color="$soft">
-                    There is no project to file this in yet.
-                  </SizableText>
-                  <Button size="sm" variant="outline" onPress={() => navigate('/projects?new')}>
-                    New project
-                  </Button>
-                </XStack>
-              ) : (
-                <XStack gap={6} flexWrap="wrap">
-                  {projects.map((p) => {
-                    const active = project === p.id
-                    return (
-                      <XStack
-                        key={p.id}
-                        role="button"
-                        aria-pressed={active}
-                        tabIndex={0}
-                        cursor="pointer"
-                        px={10}
-                        height={26}
-                        rounded={round.field}
-                        items="center"
-                        gap={6}
-                        bg={active ? '$hover' : '$raised'}
-                        borderWidth={1}
-                        borderColor={active ? '$ink' : '$edge'}
-                        onPress={() => setProject(p.id)}
-                      >
-                        <SizableText fontSize={rung.chip} fontWeight="700" color={active ? '$ink' : '$soft'}>
-                          {p.identifier}
-                        </SizableText>
-                        <SizableText fontSize={rung.chip} fontWeight={active ? '600' : '500'} color={active ? '$ink' : '$soft'}>
-                          {p.name}
-                        </SizableText>
-                      </XStack>
-                    )
-                  })}
-                </XStack>
-              )}
-            </YStack>
-          ) : null}
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Issue Title
-            </SizableText>
-            <Input
-              autoFocus
-              placeholder="e.g. Wire real-time webhook retry metrics in hanzo/cloud"
-              value={title}
-              onChangeText={setTitle}
-              fontSize={13}
-              bg="$raised"
-              borderColor="$edge"
-            />
-          </YStack>
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Description & Acceptance Criteria
-            </SizableText>
-            <Input
-              placeholder="Context, repository, and target milestone..."
-              value={description}
-              onChangeText={setDescription}
-              fontSize={12}
-              bg="$raised"
-              borderColor="$edge"
-            />
-          </YStack>
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Status
-            </SizableText>
-            <XStack gap={6} flexWrap="wrap">
-              {STATUS.map((s) => {
-                const active = status === s
-                return (
-                  <XStack
-                    key={s}
-                    role="button"
-                    tabIndex={0}
-                    cursor="pointer"
-                    px={10}
-                    height={26}
-                    rounded={round.field}
-                    items="center"
-                    gap={6}
-                    bg={active ? '$hover' : '$raised'}
-                    borderWidth={1}
-                    borderColor={active ? '$ink' : '$edge'}
-                    onPress={() => setStatus(s)}
-                  >
-                    <YStack width={7} height={7} rounded={9999} style={{ backgroundColor: dot[s] }} />
-                    <SizableText fontSize={rung.chip} fontWeight={active ? '700' : '500'} color={active ? '$ink' : '$soft'}>
-                      {NAME[s]}
-                    </SizableText>
-                  </XStack>
-                )
-              })}
-            </XStack>
-          </YStack>
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Priority
-            </SizableText>
-            <XStack gap={6} flexWrap="wrap">
-              {PRIORITY.map((p) => {
-                const active = priority === p
-                const { background, color } = tone(cap(p), p)
-                return (
-                  <XStack
-                    key={p}
-                    role="button"
-                    tabIndex={0}
-                    cursor="pointer"
-                    px={10}
-                    height={24}
-                    rounded={round.pill}
-                    items="center"
-                    borderWidth={1}
-                    borderColor={active ? '$ink' : 'transparent'}
-                    style={{ backgroundColor: background }}
-                    onPress={() => setPriority(p)}
-                  >
-                    <SizableText fontSize={rung.chip} fontWeight="700" style={{ color }}>
-                      {cap(p)}
-                    </SizableText>
-                  </XStack>
-                )
-              })}
-            </XStack>
-          </YStack>
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Assign to a team member
-            </SizableText>
-            <XStack gap={6} flexWrap="wrap">
-              {people.slice(0, 8).map((p) => {
-                const active = assigneeId === p.id
-                return (
-                  <XStack
-                    key={p.id}
-                    role="button"
-                    tabIndex={0}
-                    cursor="pointer"
-                    px={8}
-                    height={26}
-                    rounded={round.pill}
-                    items="center"
-                    gap={6}
-                    bg={active ? '$hover' : '$raised'}
-                    borderWidth={1}
-                    borderColor={active ? '$ink' : '$edge'}
-                    onPress={() => setAssigneeId(p.id)}
-                  >
-                    <People people={[p]} size={16} show={1} />
-                    <SizableText fontSize={rung.chip} fontWeight={active ? '700' : '500'} color={active ? '$ink' : '$soft'}>
-                      {p.name.split(' ')[0]}
-                    </SizableText>
-                  </XStack>
-                )
-              })}
-            </XStack>
-          </YStack>
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Labels
-            </SizableText>
-            <XStack gap={6} flexWrap="wrap">
-              {AVAILABLE_LABELS.slice(0, 6).map((l) => {
-                const active = labels.includes(l)
-                const { background, color } = tone(l)
-                return (
-                  <Badge
-                    key={l}
-                    variant="default"
-                    style={{
-                      minHeight: 20,
-                      height: 20,
-                      paddingLeft: 8,
-                      paddingRight: 8,
-                      borderRadius: 9999,
-                      cursor: 'pointer',
-                      backgroundColor: active ? background : 'transparent',
-                      borderWidth: 1,
-                      borderStyle: 'solid',
-                      borderColor: active ? color : paint.rule,
-                    }}
-                    onClick={() => toggleLabel(l)}
-                  >
-                    <SizableText fontSize={rung.chip} fontWeight="600" style={{ color: active ? color : paint.mute }}>
-                      {l}
-                    </SizableText>
-                  </Badge>
-                )
-              })}
-            </XStack>
-          </YStack>
-        </YStack>
-
-        <XStack
-          px={16}
-          py={12}
-          items="center"
-          justify="flex-end"
-          gap={8}
-          borderTopWidth={1}
-          borderColor="$edge"
-          bg="$raised"
-        >
-          {failed ? (
-            <SizableText flex={1} fontSize={rung.small} color="$ink" role="alert">
-              {failed}
-            </SizableText>
-          ) : null}
-          <Button size="sm" variant="ghost" onPress={onClose}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            style={{ backgroundColor: paint.accent }}
-            disabled={!title.trim() || !placed || submitting}
-            onPress={() => void submit()}
-          >
-            <SizableText fontSize={12} fontWeight="600" style={{ color: paint.ground }}>
-              {submitting ? 'Creating…' : 'Create issue'}
-            </SizableText>
-          </Button>
-        </XStack>
-      </YStack>
-    </YStack>
-  )
-}
+export { NewIssueModal, type Choice } from './NewIssueModal.tsx'

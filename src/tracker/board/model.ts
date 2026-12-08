@@ -49,6 +49,8 @@ export interface Issue {
   done?: number
   origin?: Origin
   people: Person[]
+  /** Optional due date as Unix ms timestamp (#395). */
+  dueDate?: number | null
   files: number
   replies: number
   /** A cover image, above the title. */
@@ -62,6 +64,7 @@ export interface IssuePatch {
   priority?: Priority | null
   done?: number
   assigneeId?: string | null
+  dueDate?: number | null
   labels?: string[]
   replies?: number
   /**
@@ -96,9 +99,9 @@ export interface Source {
   move(id: string, to: Status, before?: string): Promise<void>
   /**
    * Open one in `status`. The new issue arrives through `watch`, like any
-   * other.
+   * other; the promise resolves to its id, so a caller can link to it.
    */
-  add?(status: Status, title: string, patch?: IssuePatch): Promise<void>
+  add?(status: Status, title: string, patch?: IssuePatch): Promise<string>
   update?(id: string, patch: IssuePatch): Promise<void>
   remove?(id: string): Promise<void>
 }

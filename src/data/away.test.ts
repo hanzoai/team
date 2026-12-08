@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { address, away, hinted, logout, silent, silentRefusal } from './away.ts'
+import { address, away, hinted, logout, revokeUrl, silent, silentRefusal, stripSignin, wantsSignin } from './away.ts'
 
 /** What @hanzo/iam `getSigninUrl` answers on hanzo.team: the issuer's address, this app's request. */
 const OWN =
-  'https://hanzo.id/oauth/authorize?client_id=hanzo-team-native&response_type=code' +
+  'https://hanzo.ai/oauth/authorize?client_id=hanzo-team-native&response_type=code' +
   '&redirect_uri=https%3A%2F%2Fhanzo.team%2Fauth%2Fcallback&scope=openid+profile+email+offline_access' +
   '&state=s1&code_challenge=c1&code_challenge_method=S256'
 
@@ -38,8 +38,8 @@ test('a provider already chosen rides along, and only when there is one', () => 
 })
 
 test("a sign-out ends IAM's session everywhere and comes back to this app's front page", () => {
-  const url = new URL(logout('https://hanzo.id', 'hanzo-team-native', 'https://hanzo.team'))
-  assert.equal(url.origin + url.pathname, 'https://hanzo.id/v1/iam/oauth/logout')
+  const url = new URL(logout('https://hanzo.ai', 'hanzo-team-native', 'https://hanzo.team'))
+  assert.equal(url.origin + url.pathname, 'https://hanzo.ai/v1/iam/oauth/logout')
   assert.deepEqual(request(url), {
     client_id: 'hanzo-team-native',
     everywhere: 'true',
@@ -48,16 +48,16 @@ test("a sign-out ends IAM's session everywhere and comes back to this app's fron
 })
 
 test('the sign-out names the host it was pressed on, and no id token', () => {
-  const url = new URL(logout('https://hanzo.id/', 'hanzo-team-native', 'https://www.hanzo.team'))
-  assert.equal(url.origin + url.pathname, 'https://hanzo.id/v1/iam/oauth/logout')
+  const url = new URL(logout('https://hanzo.ai/', 'hanzo-team-native', 'https://www.hanzo.team'))
+  assert.equal(url.origin + url.pathname, 'https://hanzo.ai/v1/iam/oauth/logout')
   assert.equal(url.searchParams.get('post_logout_redirect_uri'), 'https://www.hanzo.team/')
   assert.equal(url.searchParams.has('id_token_hint'), false)
-  assert.equal(new URL(logout('https://hanzo.id', 'hanzo-team2', 'https://team2.hanzo.ai')).searchParams.get('client_id'), 'hanzo-team2')
+  assert.equal(new URL(logout('https://hanzo.ai', 'hanzo-team2', 'https://team2.hanzo.ai')).searchParams.get('client_id'), 'hanzo-team2')
 })
 
 test('a dev server signs out on its own page', () => {
-  assert.equal(logout('https://hanzo.id', 'hanzo-team-native', 'http://localhost:5173'), '/login?from=logout')
-  assert.equal(logout('https://hanzo.id', 'hanzo-team-native', 'http://127.0.0.1:5173'), '/login?from=logout')
+  assert.equal(logout('https://hanzo.ai', 'hanzo-team-native', 'http://localhost:5173'), '/login?from=logout')
+  assert.equal(logout('https://hanzo.ai', 'hanzo-team-native', 'http://127.0.0.1:5173'), '/login?from=logout')
 })
 
 test('Continue with Google or GitHub names that provider for hanzo.ai, beside the request', () => {
@@ -114,4 +114,21 @@ test('silent prompt=none refusals include IAM access_denied no-interaction respo
   assert.equal(silentRefusal('access_denied', 'user cancelled'), false)
   assert.equal(silentRefusal('access_denied'), false)
   assert.equal(silentRefusal(null), false)
+})
+
+test('wantsSignin and stripSignin handle the ?signin cross-site handoff', () => {
+  assert.equal(wantsSignin('?signin'), true)
+  assert.equal(wantsSignin('?signin=1&channel=general'), true)
+  assert.equal(wantsSignin('?signin=false'), false)
+  assert.equal(wantsSignin('?signin=0'), false)
+  assert.equal(wantsSignin('?channel=general'), false)
+  assert.equal(wantsSignin(''), false)
+  assert.equal(stripSignin('/', '?signin'), '/')
+  assert.equal(stripSignin('/home', '?signin&channel=general'), '/home?channel=general')
+})
+
+test('revokeUrl always targets IAM (dev proxy or cloud API), never local hanzod', () => {
+  assert.equal(revokeUrl({ isDev: true }), '/v1/iam/oauth/revoke')
+  assert.equal(revokeUrl({ isDev: false }), 'https://api.hanzo.ai/v1/iam/oauth/revoke')
+  assert.equal(revokeUrl({ isDev: false, cloudOrigin: 'https://api.hanzo.ai/' }), 'https://api.hanzo.ai/v1/iam/oauth/revoke')
 })

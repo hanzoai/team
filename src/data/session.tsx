@@ -32,10 +32,24 @@ import {
   type ReactNode,
 } from 'react'
 
-import { away, hinted, logout, loopback, silent, silentRefusal, type How, type Way } from './away.ts'
+import { cloudOrigin } from './api.ts'
+import {
+  away,
+  hinted,
+  logout,
+  loopback,
+  revokeUrl,
+  silentRefusal,
+  stripSignin,
+  wantsSignin,
+  type How,
+  type Way,
+} from './away.ts'
 import { brand, clientId } from './brand.ts'
+import { isDesktopApp } from './desktop.ts'
 import { ACCESS, follow, home } from './follow.ts'
 import { iam } from './iam.ts'
+import { homeOrg } from './account.ts'
 import { invalidate } from './query.ts'
 
 /** Whether this browser holds a session. `unknown` until the first answer. */
@@ -56,6 +70,15 @@ export type Session = {
   standing: Standing
   who: Person | null
   /**
+   * The home org the access token names (`orgs[0]`, authz `Claims.Home`):
+   * whose plan the billing read answers for. Read from the token itself, so
+   * it does not depend on the userinfo read succeeding.
+   */
+  tenant: string | null
+  guest: boolean
+  /** Enter local workspace without cloud sign-in (desktop / localhost). */
+  enterGuest: () => void
+  /**
    * Leave for hanzo.ai to sign in (or make an account, or choose another one)
    * with this app's own request. Rejects only when the request cannot be made,
    * such as a browser that keeps no storage for the PKCE verifier.
@@ -71,6 +94,11 @@ export type Session = {
   leave: () => void
   /** Complete a redirect sign-in on the callback route; answers where to go. */
   land: () => Promise<string>
+  /**
+   * Take a fresh access token now. Its `orgs` claim is minted from IAM's live
+   * memberships, so an org this person was just invited into appears in it.
+   */
+  renew: () => Promise<void>
 }
 
 const Held = createContext<Session | null>(null)
@@ -92,44 +120,9 @@ const keepHere = () => {
 const take = (): string => {
   const where = sessionStorage.getItem(BACK)
   sessionStorage.removeItem(BACK)
-  return where ?? '/'
+  if (!where || !where.startsWith('/') || where.startsWith('//')) return '/'
+  return where
 }
-
-/**
- * ONE ASK OF hanzo.ai PER TAB. A tab with no tokens asks hanzo.ai whether the
- * person is signed in there (./away.ts `silent`), once, and never from a
- * crawler or an automated browser, which hold no session to find. Written down
- * before it is made, so it is made once; a browser that keeps no storage cannot
- * remember asking, so it never asks.
- */
-const ASKED = 'team.silent'
-const AUTOMATED = /bot|crawl|spider|slurp|preview|lighthouse|headless/i
-
-const unasked = (): boolean => {
-  if (navigator.webdriver || AUTOMATED.test(navigator.userAgent) || loopback(window.location.hostname)) return false
-  try {
-    return !sessionStorage.getItem(ASKED)
-  } catch {
-    return false
-  }
-}
-
-const asked = () => {
-  try {
-    sessionStorage.setItem(ASKED, '1')
-  } catch {
-    /* unasked() already answered no for a browser with no store */
-  }
-}
-
-/**
- * How long a signed-out tab waits between asks of hanzo.ai (`silent`). Each ask
- * is a page navigation, so it is never made more often than this.
- */
-const REASK = 60_000
-
-/** When this tab last asked hanzo.ai with no page, or was told not to yet. */
-const SILENT_AT = 'team.silent.at'
 
 /**
  * How soon a signed-in tab asks IAM about its session again when it is looked
@@ -152,9 +145,32 @@ const refused = (e: unknown): boolean => {
   return msg.includes('(401)') || msg.includes('(403)')
 }
 
+const GUEST_KEY = 'team.guest'
+
 export const Session = ({ children }: { children: ReactNode }) => {
   const [standing, setStanding] = useState<Standing>('unknown')
   const [who, setWho] = useState<Person | null>(null)
+  const [tenant, setTenant] = useState<string | null>(null)
+  const [guest, setGuest] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(GUEST_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const enterGuest = useCallback(() => {
+    try {
+      window.localStorage.setItem(GUEST_KEY, '1')
+      window.sessionStorage.removeItem('team.signed_out')
+    } catch {
+      /* ignore */
+    }
+    setGuest(true)
+    setWho({ id: 'local', name: 'local', label: 'Local Workspace' })
+    setStanding('in')
+    invalidate()
+  }, [])
 
   /**
    * Adopt a session.
@@ -165,6 +181,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
    * screen would simply stay empty. Adopting a principal re-reads the world.
    */
   const drop = useCallback(() => {
+    setGuest(false)
     setWho(null)
     setStanding('out')
     invalidate()
@@ -183,12 +200,6 @@ export const Session = ({ children }: { children: ReactNode }) => {
    */
   const ended = useCallback(() => {
     iam().clearTokens()
-    asked()
-    try {
-      sessionStorage.setItem(SILENT_AT, String(Date.now()))
-    } catch {
-      /* no store: the probe could not ask anyway */
-    }
     const to = home(window.location.pathname, window.location.search)
     if (to === null) {
       drop()
@@ -198,6 +209,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
   }, [drop])
 
   const adopt = useCallback(async () => {
+    setTenant(homeOrg(iam().getAccessToken()))
     try {
       const user = await iam().getUser()
       setWho(user ? person(user) : null)
@@ -224,7 +236,6 @@ export const Session = ({ children }: { children: ReactNode }) => {
       // `land` own that outcome.
       if (window.location.pathname.startsWith('/auth/')) return
       if (new URLSearchParams(window.location.search).get('from') === 'logout') {
-        asked()
         iam().clearTokens()
         drop()
         return
@@ -232,20 +243,46 @@ export const Session = ({ children }: { children: ReactNode }) => {
       const token = await iam()
         .getValidAccessToken()
         .catch(() => null)
-      if (token) return adopt()
-      // No tokens here, and maybe a session on hanzo.ai from any Hanzo site: ask
-      // it once, with no page (./away.ts `silent`). Signed in, `land` redeems the
-      // code; not, the callback brings the visitor back here signed out.
-      if (unasked()) {
-        asked()
-        keepHere()
+      if (token) {
         try {
-          window.location.replace(silent(await iam().getSigninUrl({ additionalParams: { prompt: 'none' } })))
+          window.localStorage.removeItem(GUEST_KEY)
+        } catch {
+          /* ignore */
+        }
+        setGuest(false)
+        return adopt()
+      }
+      try {
+        const signedOut = window.sessionStorage.getItem('team.signed_out') === '1'
+        if (
+          window.localStorage.getItem(GUEST_KEY) === '1' ||
+          (!signedOut && (isDesktopApp() || loopback(window.location.hostname)))
+        ) {
+          enterGuest()
+          return
+        }
+      } catch {
+        /* ignore */
+      }
+      // Explicit cross-site handoff (`https://hanzo.team/?signin` from @hanzo/app):
+      // strip the flag so Back/reload doesn't loop, then start the OAuth trip to hanzo.ai.
+      if (wantsSignin(window.location.search)) {
+        const provider = new URLSearchParams(window.location.search).get('provider')
+        const cleaned = stripSignin(window.location.pathname, window.location.search)
+        try {
+          window.history.replaceState(null, '', cleaned)
+          sessionStorage.setItem(BACK, cleaned)
+          const own = await iam().getSigninUrl()
+          window.location.replace(away(own, 'login', provider))
           return
         } catch {
-          /* no request could be made (no storage for the verifier): signed out */
+          // Fall through to signed-out landing if storage or PKCE setup is unavailable.
         }
       }
+      // Stay cleanly on the signed-out landing/login view without an automatic
+      // `prompt=none` bounce redirect (which triggers Firefox bounce-tracker
+      // warnings and `/auth/callback/?error=login_required` loops). Sign-in
+      // begins interactively on https://hanzo.ai when the visitor clicks Sign in.
       drop()
     })()
   }, [adopt, drop])
@@ -269,24 +306,13 @@ export const Session = ({ children }: { children: ReactNode }) => {
           const token = await iam().getValidAccessToken().catch(() => null)
           if (token) {
             await adopt()
-            return
-          }
-          if (navigator.webdriver || AUTOMATED.test(navigator.userAgent) || loopback(window.location.hostname)) return
-          try {
-            const prevAt = Number(sessionStorage.getItem(SILENT_AT) || '0')
-            if (Date.now() - prevAt < REASK) return
-            sessionStorage.setItem(SILENT_AT, String(Date.now()))
-            keepHere()
-            window.location.replace(silent(await iam().getSigninUrl({ additionalParams: { prompt: 'none' } })))
-          } catch {
-            /* keep current signed-out view */
           }
         })()
       }
       document.addEventListener('visibilitychange', probe)
       return () => document.removeEventListener('visibilitychange', probe)
     }
-    if (standing !== 'in') return
+    if (standing !== 'in' || guest) return
     let last = Date.now()
     const seen = () => {
       if (document.visibilityState !== 'visible' || Date.now() - last < RECHECK) return
@@ -362,7 +388,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
    * Sign out where the session actually lives, and come back here.
    *
    * Not on this origin: this app signed in on hanzo.ai, so what answers it is
-   * IAM's session there and on hanzo.id, plus the tokens this browser stores.
+   * IAM's session on hanzo.ai, plus the tokens this browser stores.
    * The tokens go back first, naming the client they were minted for (this
    * brand's, `clientId`), since a revocation is checked against the client
    * that asks (RFC 7009 §2.1). Then the whole browser visits the issuer's
@@ -374,6 +400,16 @@ export const Session = ({ children }: { children: ReactNode }) => {
    * the next sign-in is silent.
    */
   const leave = useCallback(() => {
+    try {
+      window.localStorage.removeItem(GUEST_KEY)
+      window.sessionStorage.setItem('team.signed_out', '1')
+    } catch {
+      /* ignore */
+    }
+    if (guest) {
+      drop()
+      return
+    }
     const client = iam()
     const access = client.getAccessToken()
     const refresh = client.getRefreshToken()
@@ -381,9 +417,10 @@ export const Session = ({ children }: { children: ReactNode }) => {
     drop()
     void (async () => {
       try {
+        const revokeEndpoint = revokeUrl({ isDev: Boolean(import.meta.env?.DEV), cloudOrigin })
         const revoke = async (token: string | null, hint: string) => {
           if (!token) return
-          await fetch('/v1/iam/oauth/revoke', {
+          await fetch(revokeEndpoint, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',
@@ -398,7 +435,7 @@ export const Session = ({ children }: { children: ReactNode }) => {
         window.location.assign(logout(brand.issuer, clientId, window.location.origin))
       }
     })()
-  }, [drop])
+  }, [drop, guest])
 
   const land = useCallback(async () => {
     const where = take()
@@ -411,9 +448,13 @@ export const Session = ({ children }: { children: ReactNode }) => {
     return where
   }, [adopt])
 
+  const renew = useCallback(async () => {
+    await iam().refreshAccessToken()
+  }, [])
+
   const value = useMemo<Session>(
-    () => ({ standing, who, depart, request, leave, land }),
-    [standing, who, depart, request, leave, land],
+    () => ({ standing, who, tenant, guest, enterGuest, depart, request, leave, land, renew }),
+    [standing, who, tenant, guest, enterGuest, depart, request, leave, land, renew],
   )
 
   return <Held.Provider value={value}>{children}</Held.Provider>

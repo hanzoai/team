@@ -18,6 +18,7 @@ import { IAM } from '@hanzo/iam'
 
 import { brand, clientId } from './brand.ts'
 import { callbackPath, loginPath } from './api.ts'
+import { resolveAppOrigin } from './desktop.ts'
 
 /**
  * What a session asks for.
@@ -38,9 +39,9 @@ let engine: IAM | null = null
  */
 export const config = () => {
   // Where the browser already is. A redirect URI is a round trip back to THIS
-  // document, so the origin serving it is the only correct answer — a literal
-  // is right for one port and silently wrong for every other.
-  const here = window.location.origin
+  // document, so the origin serving it is the only correct answer — except when
+  // bundled Tauri opens `tauri://localhost`, which resolves to CANONICAL_TEAM_ORIGIN.
+  const here = resolveAppOrigin(window.location)
   return {
     serverUrl: brand.issuer,
     clientId,
@@ -56,7 +57,7 @@ export const config = () => {
      * call carries a cookie, so the issuer needs only to answer this origin,
      * not to trust it with credentials.
      */
-    proxyBaseUrl: import.meta.env.DEV ? here : undefined,
+    proxyBaseUrl: import.meta.env?.DEV ? here : undefined,
   }
 }
 

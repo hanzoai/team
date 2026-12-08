@@ -33,7 +33,7 @@ const BRANDS: readonly Brand[] = [
   {
     org: 'hanzo',
     app: 'team-native',
-    issuer: 'https://hanzo.id',
+    issuer: 'https://hanzo.ai',
     title: 'Team',
     name: 'Hanzo',
     site: 'https://hanzo.ai',
@@ -42,7 +42,7 @@ const BRANDS: readonly Brand[] = [
   {
     org: 'hanzo',
     app: 'team2',
-    issuer: 'https://hanzo.id',
+    issuer: 'https://hanzo.ai',
     title: 'Team',
     name: 'Hanzo',
     site: 'https://hanzo.ai',

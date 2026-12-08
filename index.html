@@ -1,26 +1,51 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-appearance="zen">
   <head>
     <meta charset="utf-8" />
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#08080a" />
+    <meta name="theme-color" content="#000000" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <title>Hanzo Team</title>
+    <title>Hanzo Team — Multiplayer for superintelligence.</title>
+    <meta
+      name="description"
+      content="Intelligence is no longer single-player. Every model. Every agent. Every human. One shared world."
+    />
+    <link rel="canonical" href="https://hanzo.team/" />
+    <meta property="og:site_name" content="Hanzo Team" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://hanzo.team/" />
+    <meta property="og:title" content="Hanzo Team — Multiplayer for superintelligence." />
+    <meta
+      property="og:description"
+      content="Intelligence is no longer single-player. Every model. Every agent. Every human. One shared world."
+    />
+    <meta property="og:image" content="https://hanzo.ai/og/team.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Hanzo Team multiplayer workspace" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@hanzoai" />
+    <meta name="twitter:title" content="Hanzo Team — Multiplayer for superintelligence." />
+    <meta
+      name="twitter:description"
+      content="Intelligence is no longer single-player. Every model. Every agent. Every human. One shared world."
+    />
+    <meta name="twitter:image" content="https://hanzo.ai/og/team.png" />
+    <!-- The theme, before anything paints: @hanzo/appearance replays the saved choice, else follows the device. -->
+    <script>%HANZO_APPEARANCE%</script>
     <script>
       ;(function () {
         try {
+          var root = document.documentElement
+          var light = root.classList.contains('light')
+          root.dataset.theme = light ? 'light' : 'dark'
+          root.dataset.appearance = localStorage.getItem('hanzo.team.appearance_mode') || (light ? 'light' : 'zen')
           var raw = localStorage.getItem('hanzo.appearance')
           var parsed = raw ? JSON.parse(raw) : null
-          var pref = parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system') ? parsed.theme : 'dark'
-          var resolved = pref === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : pref
-          var root = document.documentElement
-          root.dataset.theme = resolved
-          root.classList.toggle('dark', resolved === 'dark')
-          root.classList.toggle('light', resolved === 'light')
           if (parsed && (parsed.font === 'compact' || parsed.font === 'default' || parsed.font === 'large')) {
             root.style.setProperty('--hanzo-font-scale', parsed.font === 'compact' ? '0.92' : parsed.font === 'large' ? '1.08' : '1')
           }
@@ -31,15 +56,11 @@
       })()
     </script>
     <style>
-      /* The two facts only the host document can answer: how tall the app is,
-         and that its one child is a flex item. @hanzo/ui's stylesheet resets and
-         paints everything else, and `Screen` fills its parent by growing, which
-         a block parent never asks it to do — so the whole app renders 0px tall.
-         `dvh` rather than `vh` so collapsing browser chrome cannot crop the
-         bottom of a column off. */
       #root {
         display: flex;
+        width: 100%;
         height: 100dvh;
+        position: relative;
       }
     </style>
   </head>

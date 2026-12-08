@@ -9,6 +9,8 @@ import { Bot, Send, ShieldCheck, User, X } from '@hanzogui/lucide-icons-2'
 
 import type { HandoffOwner } from '~/handoff/handoff.ts'
 import { caps, paint, ring, round, rung } from '~/theme/theme.ts'
+import { bareAccount } from '~/data/model.ts'
+import { assignable, initialOwner, isBot, kindLabel, ownerOf } from './bots.ts'
 import type { Person } from './chat.ts'
 
 export interface ProjectOption {
@@ -20,6 +22,7 @@ export interface ProjectOption {
 export interface HandoffSubmit {
   title: string
   brief: string
+  nextAction?: string
   owner: HandoffOwner
   approvalRequired: boolean
   projectId?: string
@@ -32,6 +35,8 @@ export function HandoffModal({
   defaultApprovalRequired,
   projects,
   roomLabel,
+  unpickable = [],
+  resend = false,
   onSubmit,
   onClose,
 }: {
@@ -41,38 +46,40 @@ export function HandoffModal({
   defaultApprovalRequired: boolean
   projects: readonly ProjectOption[]
   roomLabel: string
+  /** Accounts that may not own this handoff (e.g. the sender, from the directory). Bare or full ids. */
+  unpickable?: readonly string[]
+  /**
+   * The handoff was filed but its message did not post: the fields are locked
+   * (what was filed is what is sent) and the button sends that message again.
+   */
+  resend?: boolean
   onSubmit: (payload: HandoffSubmit) => Promise<void>
   onClose: () => void
 }) {
-  const activeRoster = people.filter((p) => !p.gone && p.name.trim())
-  const sortedRoster = [...activeRoster].sort(
-    (a, b) => Number(Boolean(b.bot)) - Number(Boolean(a.bot)) || a.name.localeCompare(b.name),
-  )
+  const sortedRoster = assignable(people).filter((p) => !unpickable.some((id) => bareAccount(id) === bareAccount(p.id)))
 
   const cleanedInitial = initialText.trim()
   const firstLine = cleanedInitial.split('\n')[0]?.slice(0, 100) ?? ''
 
   const [title, setTitle] = useState(firstLine)
   const [brief, setBrief] = useState(cleanedInitial)
-  const [ownerId, setOwnerId] = useState<string>(
-    defaultOwnerId && sortedRoster.some((p) => p.id === defaultOwnerId)
-      ? defaultOwnerId
-      : (sortedRoster[0]?.id ?? ''),
-  )
+  const [nextAction, setNextAction] = useState('')
+  const [ownerId, setOwnerId] = useState<string>(() => initialOwner(sortedRoster, defaultOwnerId))
   const [approvalRequired, setApprovalRequired] = useState(defaultApprovalRequired)
   const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!ownerId && sortedRoster[0]) setOwnerId(sortedRoster[0].id)
-  }, [ownerId, sortedRoster])
-
-  useEffect(() => {
     if (!projectId && projects[0]) setProjectId(projects[0].id)
   }, [projectId, projects])
 
-  const selectedPerson = sortedRoster.find((p) => p.id === ownerId) ?? sortedRoster[0]
+  const selectedPerson = sortedRoster.find((p) => p.id === ownerId)
+  // The chosen owner is always among the pills drawn: in its own place when
+  // that is among the first twelve, otherwise in the last slot.
+  const first = sortedRoster.slice(0, 12)
+  const shown =
+    selectedPerson && !first.includes(selectedPerson) ? [...first.slice(0, 11), selectedPerson] : first
   const canSend = Boolean(title.trim() && selectedPerson && !busy)
 
   const submit = async () => {
@@ -83,12 +90,8 @@ export function HandoffModal({
       await onSubmit({
         title: title.trim(),
         brief: brief.trim(),
-        owner: {
-          id: selectedPerson.id,
-          name: selectedPerson.name,
-          kind: selectedPerson.bot ? 'bot' : 'person',
-          face: selectedPerson.avatar,
-        },
+        nextAction: nextAction.trim() || undefined,
+        owner: ownerOf(selectedPerson),
         approvalRequired,
         projectId: projectId || undefined,
       })
@@ -152,150 +155,181 @@ export function HandoffModal({
             </SizableText>
           ) : null}
 
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Deliverable / Task title
-            </SizableText>
-            <Input
-              data-testid="handoff-title-input"
-              height={34}
-              fontSize={13}
-              placeholder="e.g. Audit Zen 6 router latency and post report"
-              value={title}
-              onChangeText={setTitle}
-              bg="$raised"
-              borderColor="$edge"
-            />
-          </YStack>
+          <YStack
+            gap={14}
+            data-testid="handoff-fields"
+            aria-disabled={resend || undefined}
+            style={resend ? { pointerEvents: 'none', opacity: 0.6 } : undefined}
+          >
 
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Handoff brief & acceptance criteria
-            </SizableText>
-            <Input
-              data-testid="handoff-brief-input"
-              height={34}
-              fontSize={12}
-              placeholder="Context, expected deliverable, and verification criteria..."
-              value={brief}
-              onChangeText={setBrief}
-              bg="$raised"
-              borderColor="$edge"
-            />
-          </YStack>
-
-          <YStack gap={6}>
-            <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-              Assign owner (teammate or @bot)
-            </SizableText>
-            <XStack gap={6} flexWrap="wrap">
-              {sortedRoster.slice(0, 12).map((p) => {
-                const active = selectedPerson?.id === p.id
-                return (
-                  <XStack
-                    key={p.id}
-                    data-testid={`handoff-owner-${p.name.toLowerCase().replace(/\s+/g, '-')}`}
-                    role="button"
-                    tabIndex={0}
-                    cursor="pointer"
-                    px={9}
-                    height={30}
-                    rounded={round.pill}
-                    items="center"
-                    gap={6}
-                    bg={active ? '$hover' : '$raised'}
-                    borderWidth={1}
-                    borderColor={active ? '$ink' : '$edge'}
-                    focusVisibleStyle={ring}
-                    onPress={() => setOwnerId(p.id)}
-                  >
-                    {p.bot ? <Bot size={13} color="$ink" /> : <User size={13} color="$ink" />}
-                    <SizableText fontSize={rung.chip} fontWeight={active ? '700' : '500'} color={active ? '$ink' : '$soft'}>
-                      {p.bot ? `@${p.name}` : p.name}
-                    </SizableText>
-                    {p.bot ? (
-                      <SizableText fontSize={rung.chip} color="$dim">
-                        Bot
-                      </SizableText>
-                    ) : null}
-                  </XStack>
-                )
-              })}
-              {sortedRoster.length === 0 ? (
-                <SizableText fontSize={rung.small} color="$dim">
-                  No active members on this space roster yet.
-                </SizableText>
-              ) : null}
-            </XStack>
-          </YStack>
-
-          {projects.length > 0 ? (
             <YStack gap={6}>
               <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
-                Track on project board
+                Deliverable / Task title
+              </SizableText>
+              <Input
+                data-testid="handoff-title-input"
+                disabled={resend}
+                height={34}
+                fontSize={13}
+                placeholder="e.g. Audit Zen 6 router latency and post report"
+                value={title}
+                onChangeText={setTitle}
+                bg="$raised"
+                borderColor="$edge"
+              />
+            </YStack>
+
+            <YStack gap={6}>
+              <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
+                Handoff brief & acceptance criteria
+              </SizableText>
+              <Input
+                data-testid="handoff-brief-input"
+                disabled={resend}
+                height={34}
+                fontSize={12}
+                placeholder="Context, expected deliverable, and verification criteria..."
+                value={brief}
+                onChangeText={setBrief}
+                bg="$raised"
+                borderColor="$edge"
+              />
+            </YStack>
+
+            <YStack gap={6}>
+              <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
+                Next action (optional)
+              </SizableText>
+              <Input
+                data-testid="handoff-next-action-input"
+                disabled={resend}
+                height={32}
+                fontSize={12}
+                placeholder="Optional next step (defaults to owner action)..."
+                value={nextAction}
+                onChangeText={setNextAction}
+                bg="$raised"
+                borderColor="$edge"
+              />
+            </YStack>
+
+            <YStack gap={6}>
+              <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
+                Assign owner (teammate or @bot)
               </SizableText>
               <XStack gap={6} flexWrap="wrap">
-                {projects.slice(0, 8).map((proj) => {
-                  const active = projectId === proj.id
+                {shown.map((p) => {
+                  const active = selectedPerson?.id === p.id
                   return (
                     <XStack
-                      key={proj.id}
+                      key={p.id}
+                      data-testid={`handoff-owner-${p.name.toLowerCase().replace(/\s+/g, '-')}`}
                       role="button"
                       tabIndex={0}
                       cursor="pointer"
                       px={9}
-                      height={26}
-                      rounded={round.field}
+                      height={30}
+                      rounded={round.pill}
                       items="center"
-                      gap={5}
+                      gap={6}
                       bg={active ? '$hover' : '$raised'}
                       borderWidth={1}
                       borderColor={active ? '$ink' : '$edge'}
                       focusVisibleStyle={ring}
-                      onPress={() => setProjectId(proj.id)}
+                      onPress={() => setOwnerId(p.id)}
                     >
-                      <SizableText fontSize={rung.chip} fontWeight="700" color={active ? '$ink' : '$soft'}>
-                        {proj.identifier}
+                      {isBot(p) ? <Bot size={13} color="$ink" /> : <User size={13} color="$ink" />}
+                      <SizableText fontSize={rung.chip} fontWeight={active ? '700' : '500'} color={active ? '$ink' : '$soft'}>
+                        {isBot(p) ? `@${p.name}` : p.name}
                       </SizableText>
-                      <SizableText fontSize={rung.chip} color={active ? '$ink' : '$dim'}>
-                        {proj.name}
+                      <SizableText fontSize={rung.chip} color="$dim">
+                        {kindLabel(p)}
                       </SizableText>
                     </XStack>
                   )
                 })}
+                {sortedRoster.length === 0 ? (
+                  <SizableText fontSize={rung.small} color="$dim">
+                    No active members on this space roster yet.
+                  </SizableText>
+                ) : null}
+                {sortedRoster.length > 0 && !selectedPerson ? (
+                  <SizableText fontSize={rung.small} color="$dim">
+                    Choose who owns this work.
+                  </SizableText>
+                ) : null}
               </XStack>
             </YStack>
-          ) : null}
 
-          <XStack
-            role="button"
-            tabIndex={0}
-            cursor="pointer"
-            p={10}
-            rounded={round.field}
-            bg="$raised"
-            borderWidth={1}
-            borderColor={approvalRequired ? '$ink' : '$edge'}
-            items="center"
-            justify="space-between"
-            gap={10}
-            focusVisibleStyle={ring}
-            onPress={() => setApprovalRequired((v) => !v)}
-          >
-            <XStack items="center" gap={8} flex={1}>
-              <ShieldCheck size={15} color={approvalRequired ? '$ink' : '$soft'} />
-              <YStack gap={2} flex={1}>
-                <SizableText fontSize={rung.small} fontWeight="600" color="$ink">
-                  {approvalRequired ? 'Require approval in Approval Inbox' : 'Full access (auto-approve deliverable)'}
+            {projects.length > 0 ? (
+              <YStack gap={6}>
+                <SizableText fontSize={rung.chip} fontWeight="700" color="$dim" {...caps}>
+                  Track on project board
                 </SizableText>
-                <SizableText fontSize={rung.chip} color="$dim">
-                  {approvalRequired
-                    ? 'Routes to the Approval Inbox for explicit sign-off before completion.'
-                    : 'Deliverable is verified and marked done automatically when submitted.'}
-                </SizableText>
+                <XStack gap={6} flexWrap="wrap">
+                  {projects.slice(0, 8).map((proj) => {
+                    const active = projectId === proj.id
+                    return (
+                      <XStack
+                        key={proj.id}
+                        role="button"
+                        tabIndex={0}
+                        cursor="pointer"
+                        px={9}
+                        height={26}
+                        rounded={round.field}
+                        items="center"
+                        gap={5}
+                        bg={active ? '$hover' : '$raised'}
+                        borderWidth={1}
+                        borderColor={active ? '$ink' : '$edge'}
+                        focusVisibleStyle={ring}
+                        onPress={() => setProjectId(proj.id)}
+                      >
+                        <SizableText fontSize={rung.chip} fontWeight="700" color={active ? '$ink' : '$soft'}>
+                          {proj.identifier}
+                        </SizableText>
+                        <SizableText fontSize={rung.chip} color={active ? '$ink' : '$dim'}>
+                          {proj.name}
+                        </SizableText>
+                      </XStack>
+                    )
+                  })}
+                </XStack>
               </YStack>
+            ) : null}
+
+            <XStack
+              role="button"
+              tabIndex={0}
+              cursor="pointer"
+              p={10}
+              rounded={round.field}
+              bg="$raised"
+              borderWidth={1}
+              borderColor={approvalRequired ? '$ink' : '$edge'}
+              items="center"
+              justify="space-between"
+              gap={10}
+              focusVisibleStyle={ring}
+              onPress={() => setApprovalRequired((v) => !v)}
+            >
+              <XStack items="center" gap={8} flex={1}>
+                <ShieldCheck size={15} color={approvalRequired ? '$ink' : '$soft'} />
+                <YStack gap={2} flex={1}>
+                  <SizableText fontSize={rung.small} fontWeight="600" color="$ink">
+                    {approvalRequired ? 'Require approval in Approval Inbox' : 'Full access (auto-approve deliverable)'}
+                  </SizableText>
+                  <SizableText fontSize={rung.chip} color="$dim">
+                    {approvalRequired
+                      ? 'Routes to the Approval Inbox for explicit sign-off before completion.'
+                      : 'Deliverable is verified and marked done automatically when submitted.'}
+                  </SizableText>
+                </YStack>
+              </XStack>
             </XStack>
-          </XStack>
+
+          </YStack>
 
           <XStack justify="flex-end" gap={8} pt={4}>
             <Button size="sm" variant="ghost" disabled={busy} onPress={onClose}>
@@ -310,7 +344,7 @@ export function HandoffModal({
             >
               <Send size={13} color={paint.ground} />
               <SizableText fontSize={rung.small} fontWeight="700" style={{ color: paint.ground }}>
-                {busy ? 'Handing off…' : 'Hand off work'}
+                {busy ? (resend ? 'Sending…' : 'Handing off…') : resend ? 'Send again' : 'Hand off work'}
               </SizableText>
             </Button>
           </XStack>

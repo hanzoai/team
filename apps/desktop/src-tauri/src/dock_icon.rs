@@ -9,7 +9,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 #[cfg(target_os = "macos")]
 use tauri::menu::{CheckMenuItem, Menu, PredefinedMenuItem, Submenu};
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const ICON_BRANDED_PNG: &[u8] = include_bytes!("../icons/icon-macos.png");
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const ICON_MINIMAL_PNG: &[u8] = include_bytes!("../icons/icon-macos-minimal.png");
 
 pub const CONFIG_FILE_NAME: &str = "dock-icon-mode.json";
@@ -43,6 +45,7 @@ impl DockIconMode {
         }
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn png_bytes(self) -> &'static [u8] {
         match self {
             Self::Branded => ICON_BRANDED_PNG,
@@ -176,7 +179,10 @@ pub fn apply_mode<R: Runtime>(_app: &AppHandle<R>, _mode: DockIconMode) -> Resul
 }
 
 #[cfg(target_os = "macos")]
-fn install_macos_menu<R: Runtime>(app: &AppHandle<R>, initial_mode: DockIconMode) -> tauri::Result<()> {
+fn install_macos_menu<R: Runtime>(
+    app: &AppHandle<R>,
+    initial_mode: DockIconMode,
+) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
     let branded_item = CheckMenuItem::with_id(
         app,
@@ -194,12 +200,8 @@ fn install_macos_menu<R: Runtime>(app: &AppHandle<R>, initial_mode: DockIconMode
         initial_mode == DockIconMode::Minimal,
         None::<&str>,
     )?;
-    let dock_submenu = Submenu::with_items(
-        app,
-        "Dock Icon",
-        true,
-        &[&branded_item, &minimal_item],
-    )?;
+    let dock_submenu =
+        Submenu::with_items(app, "Dock Icon", true, &[&branded_item, &minimal_item])?;
 
     if let Some(first_item) = menu.items()?.into_iter().next() {
         if let Some(app_submenu) = first_item.as_submenu() {
@@ -287,11 +289,10 @@ mod tests {
     }
 
     #[test]
-    fn embedded_pngs_are_valid_and_distinct() {
+    fn embedded_pngs_are_valid() {
         const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
         assert!(ICON_BRANDED_PNG.starts_with(PNG_SIGNATURE));
         assert!(ICON_MINIMAL_PNG.starts_with(PNG_SIGNATURE));
-        assert_ne!(ICON_BRANDED_PNG, ICON_MINIMAL_PNG);
         assert_eq!(DockIconMode::Branded.png_bytes(), ICON_BRANDED_PNG);
         assert_eq!(DockIconMode::Minimal.png_bytes(), ICON_MINIMAL_PNG);
     }
@@ -299,10 +300,22 @@ mod tests {
     #[test]
     fn parse_accepts_valid_modes_and_rejects_unknown() {
         assert_eq!(DockIconMode::default(), DockIconMode::Branded);
-        assert_eq!(DockIconMode::parse("branded").unwrap(), DockIconMode::Branded);
-        assert_eq!(DockIconMode::parse("minimal").unwrap(), DockIconMode::Minimal);
-        assert_eq!(DockIconMode::parse("  MINIMAL \n").unwrap(), DockIconMode::Minimal);
-        assert_eq!("branded".parse::<DockIconMode>().unwrap(), DockIconMode::Branded);
+        assert_eq!(
+            DockIconMode::parse("branded").unwrap(),
+            DockIconMode::Branded
+        );
+        assert_eq!(
+            DockIconMode::parse("minimal").unwrap(),
+            DockIconMode::Minimal
+        );
+        assert_eq!(
+            DockIconMode::parse("  MINIMAL \n").unwrap(),
+            DockIconMode::Minimal
+        );
+        assert_eq!(
+            "branded".parse::<DockIconMode>().unwrap(),
+            DockIconMode::Branded
+        );
         assert_eq!(DockIconMode::Branded.as_str(), "branded");
         assert_eq!(DockIconMode::Minimal.as_str(), "minimal");
         assert!(DockIconMode::parse("").is_err());

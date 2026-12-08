@@ -20,7 +20,8 @@ import {
 } from '@hanzogui/lucide-icons-2'
 
 import { useSession } from '~/data/session.tsx'
-import { approvalLabel, type HandoffRecord } from '~/handoff/handoff.ts'
+import { NotSent } from '~/chat/NotSent.tsx'
+import { approvalLabel, handoffNextAction, handoffWaitingOn, type HandoffRecord } from '~/handoff/handoff.ts'
 import {
   approveHandoffRecord,
   requestHandoffChanges,
@@ -47,7 +48,8 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
   const { who } = useSession()
   const reviewer = who?.label || who?.name || 'Reviewer'
 
-  const [busy, setBusy] = useState(false)
+  /** The write being saved, named by the button that started it. */
+  const [busy, setBusy] = useState<'approve' | 'changes' | 'deliverable' | null>(null)
   const [askingChanges, setAskingChanges] = useState(false)
   const [changeNote, setChangeNote] = useState('')
   const [addingDeliverable, setAddingDeliverable] = useState(false)
@@ -59,51 +61,65 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
   const isPending = meta.approvalState === 'pending'
   const isApproved = meta.approvalState === 'approved'
 
-  const onApprove = async () => {
+  const [failure, setFailure] = useState<string | null>(null)
+
+  /** One write at a time; a failed write is said on the card and the buttons come back. */
+  const run = async (kind: 'approve' | 'changes' | 'deliverable', write: () => Promise<unknown>, after: () => void) => {
     if (busy) return
-    setBusy(true)
+    setBusy(kind)
+    setFailure(null)
     try {
-      await approveHandoffRecord(record.id, { approvedBy: reviewer })
-      setAskingChanges(false)
+      await write()
+      after()
+    } catch (err) {
+      setFailure(err instanceof Error && err.message ? err.message : 'The change was not saved.')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
-  const onRequestChanges = async () => {
-    if (busy) return
-    setBusy(true)
-    try {
-      await requestHandoffChanges(record.id, {
-        reviewedBy: reviewer,
-        note: changeNote.trim() || 'Please revise and resubmit.',
-      })
-      setChangeNote('')
-      setAskingChanges(false)
-    } finally {
-      setBusy(false)
-    }
-  }
+  const onApprove = () =>
+    run(
+      'approve',
+      () => approveHandoffRecord(record.id, { approvedBy: reviewer }),
+      () => setAskingChanges(false),
+    )
 
-  const onSubmitDeliverable = async () => {
+  const onRequestChanges = () =>
+    run(
+      'changes',
+      () =>
+        requestHandoffChanges(record.id, {
+          reviewedBy: reviewer,
+          note: changeNote.trim() || 'Please revise and resubmit.',
+        }),
+      () => {
+        setChangeNote('')
+        setAskingChanges(false)
+      },
+    )
+
+  const onSubmitDeliverable = () => {
     const clean = deliverableSummary.trim()
-    if (!clean || busy) return
-    setBusy(true)
-    try {
-      await submitHandoffDeliverable(record.id, {
-        summary: clean,
-        artifact: deliverableArtifact.trim() || undefined,
-        completedBy: meta.owner.name,
-      })
-      setAddingDeliverable(false)
-    } finally {
-      setBusy(false)
-    }
+    if (!clean) return
+    return run(
+      'deliverable',
+      () =>
+        submitHandoffDeliverable(record.id, {
+          summary: clean,
+          artifact: deliverableArtifact.trim() || undefined,
+          completedBy: meta.owner.name,
+        }),
+      () => setAddingDeliverable(false),
+    )
   }
 
   const openOrigin = () => {
-    if (record.issueId) navigate('/issues')
-    else if (meta.sourceRoomId) navigate(`/chat/${meta.sourceRoomId}`)
+    if (record.issueId) navigate(`/issues?issue=${encodeURIComponent(record.issueId)}`)
+    else if (meta.sourceRoomId) {
+      const base = `/chat/${encodeURIComponent(meta.sourceRoomId)}`
+      navigate(meta.sourceMessageId ? `${base}?msg=${encodeURIComponent(meta.sourceMessageId)}` : base)
+    }
   }
 
   return (
@@ -205,6 +221,15 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
         ) : null}
       </XStack>
 
+      {/* Who it is waiting on now, and the next action */}
+      <SizableText data-testid="approval-waiting-on" size={rung.chip} fontWeight="600" color={paint.ink}>
+        {handoffWaitingOn(meta)}
+      </SizableText>
+      <SizableText data-testid="approval-next-action" size={rung.chip} color={paint.mute}>
+        {`Next action: ${handoffNextAction(meta)}`}
+      </SizableText>
+      {record.notPosted ? <NotSent record={record} /> : null}
+
       {/* Resulting deliverable */}
       {meta.deliverable ? (
         <YStack
@@ -263,6 +288,17 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
         </SizableText>
       ) : null}
 
+      {failure ? (
+        <SizableText
+          data-testid="approval-error"
+          role="alert"
+          size={rung.chip}
+          style={{ color: paint.alert }}
+        >
+          {`Save failed: ${failure}`}
+        </SizableText>
+      ) : null}
+
       {/* Inline deliverable form */}
       {addingDeliverable ? (
         <YStack gap={6} pt={2}>
@@ -290,12 +326,12 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
             </Button>
             <Button
               size="xs"
-              disabled={!deliverableSummary.trim() || busy}
+              disabled={!deliverableSummary.trim() || busy !== null}
               style={{ backgroundColor: paint.accent }}
               onPress={() => void onSubmitDeliverable()}
             >
               <SizableText size={rung.chip} fontWeight="600" style={{ color: paint.ground }}>
-                Save deliverable
+                {busy === 'deliverable' ? 'Saving…' : 'Save deliverable'}
               </SizableText>
             </Button>
           </XStack>
@@ -318,45 +354,49 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
             <Button size="xs" variant="ghost" onPress={() => setAskingChanges(false)}>
               Cancel
             </Button>
-            <Button size="xs" variant="outline" disabled={busy} onPress={() => void onRequestChanges()}>
-              Send feedback
+            <Button size="xs" variant="outline" disabled={busy !== null} onPress={() => void onRequestChanges()}>
+              {busy === 'changes' ? 'Saving…' : 'Send feedback'}
             </Button>
           </XStack>
         </YStack>
       ) : null}
 
-      {/* Action row */}
+      {/* Action row: a review only on a pending handoff; a result until it is approved. */}
       {!isApproved && !askingChanges && !addingDeliverable ? (
         <XStack gap={6} pt={2} flexWrap="wrap">
-          <Button
-            data-testid="approval-approve-btn"
-            size="xs"
-            height={26}
-            px={9}
-            disabled={busy}
-            style={{ backgroundColor: paint.accent }}
-            onPress={() => void onApprove()}
-          >
-            <Check size={12} color={paint.ground} />
-            <SizableText size={rung.chip} fontWeight="700" style={{ color: paint.ground }}>
-              Approve
-            </SizableText>
-          </Button>
+          {isPending ? (
+            <Button
+              data-testid="approval-approve-btn"
+              size="xs"
+              height={26}
+              px={9}
+              disabled={busy !== null}
+              style={{ backgroundColor: paint.accent }}
+              onPress={() => void onApprove()}
+            >
+              <Check size={12} color={paint.ground} />
+              <SizableText size={rung.chip} fontWeight="700" style={{ color: paint.ground }}>
+                {busy === 'approve' ? 'Saving…' : 'Approve'}
+              </SizableText>
+            </Button>
+          ) : null}
 
-          <Button
-            data-testid="approval-changes-btn"
-            size="xs"
-            height={26}
-            px={8}
-            variant="outline"
-            disabled={busy}
-            onPress={() => setAskingChanges(true)}
-          >
-            <RotateCcw size={11} />
-            <SizableText size={rung.chip} fontWeight="500" color={paint.ink}>
-              Changes
-            </SizableText>
-          </Button>
+          {isPending ? (
+            <Button
+              data-testid="approval-changes-btn"
+              size="xs"
+              height={26}
+              px={8}
+              variant="outline"
+              disabled={busy !== null}
+              onPress={() => setAskingChanges(true)}
+            >
+              <RotateCcw size={11} />
+              <SizableText size={rung.chip} fontWeight="500" color={paint.ink}>
+                Changes
+              </SizableText>
+            </Button>
+          ) : null}
 
           <Button
             data-testid="approval-add-deliverable-btn"
@@ -364,7 +404,7 @@ export function ApprovalCard({ record }: { record: HandoffRecord }) {
             height={26}
             px={8}
             variant="ghost"
-            disabled={busy}
+            disabled={busy !== null}
             onPress={() => setAddingDeliverable(true)}
           >
             <FileCheck2 size={11} />

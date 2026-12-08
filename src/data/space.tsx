@@ -24,7 +24,16 @@ import {
   type ReactNode,
 } from 'react'
 
-import { Denied, enrol as requestEnrol, spaces as listSpaces, type SpaceRow } from './account.ts'
+import {
+  Denied,
+  enrol as requestEnrol,
+  landingSlug,
+  landOn,
+  memberships,
+  spaces as listSpaces,
+  unseenOrg,
+  type SpaceRow,
+} from './account.ts'
 import { team } from './api.ts'
 import { invalidate } from './query.ts'
 import { useSession } from './session.tsx'
@@ -50,6 +59,11 @@ export type Space = {
   all: SpaceRow[]
   /** The one they are looking at. */
   current: SpaceRow | null
+  /**
+   * This person's role in `current`, as the space credential states it
+   * (`selectWorkspace`, e.g. `OWNER`). Null until the plane has opened.
+   */
+  role: string | null
   /** The tenant they are acting in. Server-stated, never chosen here. */
   org: string | null
   /** Open a space by slug. Tears down the previous plane. */
@@ -61,6 +75,11 @@ export type Space = {
   connection: Plane_
   /** Why the plane refused, when it did. */
   refusal: Error | null
+  /**
+   * What a landing link (`?space=`) did: opened another space, or could not,
+   * said out loud rather than quietly opening something else in its place.
+   */
+  notice: string | null
   /** Provision workspace membership in place via the IAM bearer token. */
   enrolNow: () => Promise<boolean>
   /** Where to go to be enrolled. A full-page trip through the issuer. */
@@ -87,26 +106,62 @@ const LAST = 'team.space'
  * account row this deployment resolves a token's subject against, and a default
  * space in every org the person belongs to.
  */
-const ENROLMENT = `${team.account}/auth/openid`
+const enrolmentUrl = (): string => `${team.account}/auth/openid`
 
 export const Space = ({ children }: { children: ReactNode }) => {
-  const { standing: session } = useSession()
+  const { standing: session, guest, renew } = useSession()
   const [standing, setStanding] = useState<Standing>('unknown')
   const [all, setAll] = useState<SpaceRow[]>([])
   const [slug, setSlug] = useState<string | null>(() => localStorage.getItem(LAST))
-  const [plane, setPlane] = useState<Plane | null>(null)
+  const [plane, setPlane] = useState<Socket | null>(null)
   const [connection, setConnection] = useState<Plane_>('idle')
   const [refusal, setRefusal] = useState<Error | null>(null)
+  /**
+   * The space a landing link names, read from the address this page loaded on
+   * and spent on the first list that arrives — a later re-list (enrolment, a
+   * session change) never drags the person back to it.
+   */
+  const wanted = useRef<string | null>(landingSlug(window.location.search))
+  const [notice, setNotice] = useState<string | null>(null)
 
-  const applyRows = useCallback((rows: SpaceRow[]) => {
+  // The slug as of the last render, so a landing can be decided outside a
+  // state updater (an updater must stay pure; it may run twice).
+  const slugNow = useRef(slug)
+  slugNow.current = slug
+
+  const applyRows = useCallback((rows: SpaceRow[], stranded = false) => {
     setRefusal(null)
     setAll(rows)
     if (rows.length === 0) {
       setStanding('homeless')
       return
     }
-    setSlug((held) => (held && rows.some((r) => r.url === held) ? held : rows[0].url))
+    const asked = wanted.current
+    wanted.current = null
+    const landed = landOn(asked, rows, slugNow.current, stranded)
+    if (landed.notice) setNotice(landed.notice)
+    setSlug(landed.slug)
   }, [])
+
+  /**
+   * An invite link names a space the list may not hold yet: the invite was
+   * granted after this token was minted, into an org the token does not carry.
+   * IAM's live memberships say whether that is so; when it is, a fresh token
+   * carries the org and the list is read again. Otherwise the list stands.
+   */
+  const landIn = useCallback(
+    async (rows: SpaceRow[]): Promise<{ rows: SpaceRow[]; stranded: boolean }> => {
+      const asked = wanted.current
+      if (!asked || rows.some((r) => r.url === asked)) return { rows, stranded: false }
+      const live = await memberships().catch(() => [])
+      if (!unseenOrg(live, rows)) return { rows, stranded: false }
+      const fresh = await renew()
+        .then(() => listSpaces())
+        .catch(() => null)
+      return fresh ? { rows: fresh, stranded: false } : { rows, stranded: true }
+    },
+    [renew],
+  )
 
   const enrolNow = useCallback(async (): Promise<boolean> => {
     const provisioned = await requestEnrol().catch((e: unknown) => e as Error)
@@ -119,15 +174,23 @@ export const Space = ({ children }: { children: ReactNode }) => {
   }, [applyRows])
 
   const asked = useRef(false)
-  const prevSession = useRef(session)
+  const prevKey = useRef(`${session}:${String(guest)}`)
   useEffect(() => {
-    if (prevSession.current !== session) {
+    const nextKey = `${session}:${String(guest)}`
+    if (prevKey.current !== nextKey) {
       asked.current = false
       invalidate()
     }
-    prevSession.current = session
+    prevKey.current = nextKey
     if (session === 'unknown' || asked.current) return
     asked.current = true
+    if (guest) {
+      setRefusal(null)
+      setAll([{ uuid: 'local', name: 'Local Workspace', url: 'local', org: 'local', isDisabled: false }])
+      setSlug('local')
+      setStanding('settled')
+      return
+    }
     void (async () => {
       // Signed out has no spaces. Nothing stands in for them: a failed read is a refusal.
       let rows = await (session === 'in' ? listSpaces() : Promise.resolve([] as SpaceRow[])).catch(
@@ -141,13 +204,17 @@ export const Space = ({ children }: { children: ReactNode }) => {
         setStanding(rows instanceof Denied && rows.unauthorized ? 'stranger' : 'refused')
         return
       }
-      applyRows(rows)
+      // Signed out there is nothing to land in: keep the link for after sign-in.
+      const landed = session === 'in' ? await landIn(rows) : { rows, stranded: false }
+      applyRows(landed.rows, landed.stranded)
     })()
-  }, [session, applyRows])
+  }, [session, guest, applyRows, landIn])
 
   useEffect(() => {
-    if (!slug) return
+    if (!slug || guest) return
     localStorage.setItem(LAST, slug)
+    // A new space starts clean: an earlier space's refusal is not this one's.
+    setRefusal(null)
     const next = new Socket(slug)
     setPlane(next)
     const stop = next.observe(setConnection)
@@ -190,21 +257,33 @@ export const Space = ({ children }: { children: ReactNode }) => {
   }, [])
 
   const current = useMemo(() => all.find((s) => s.url === slug) ?? null, [all, slug])
+  // The credential is taken as the plane opens, so `connection` is what moves it.
+  // The last role the credential stated for this space. A reconnect does not
+  // forget it, so a screen gated on it does not flicker while the socket is down.
+  const [role, setRole] = useState<string | null>(null)
+  useEffect(() => setRole(null), [slug])
+  useEffect(() => {
+    if (connection === 'live' && plane?.entry?.role) setRole(plane.entry.role)
+  }, [connection, plane])
 
   const value = useMemo<Space>(
     () => ({
       standing,
       all,
       current,
+      role,
       org: current?.org ?? null,
       choose,
       plane,
       connection,
       refusal,
+      notice,
       enrolNow,
-      enrolment: ENROLMENT,
+      get enrolment() {
+        return enrolmentUrl()
+      },
     }),
-    [standing, all, current, choose, plane, connection, refusal, enrolNow],
+    [standing, all, current, role, choose, plane, connection, refusal, notice, enrolNow],
   )
 
   return <Held.Provider value={value}>{children}</Held.Provider>

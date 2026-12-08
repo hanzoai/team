@@ -1,338 +1,228 @@
-import { useEffect, useMemo, useState } from 'react'
-import { IamProvider } from '@hanzo/iam/react'
 import { useI18n } from '@hanzo/i18n/react'
-import { configure } from '@hanzo/app/where'
-import { pick } from '@hanzo/app/lib/session'
-import { PreferencesDialog } from '@hanzo/app/PreferencesDialog'
-import { FIRST, SettingsList, type Row } from '@hanzo/app/Settings'
-import { SettingsPane } from '@hanzo/app/SettingsPane'
-import { Box, Dialog, DialogContent, DialogTitle, Input, Text, XStack, YStack } from '@hanzo/ui'
-import { Check, Search, X } from 'lucide-react'
+import { Box, Dialog, DialogContent, DialogTitle, Input, SizableText, Text, XStack, YStack } from '@hanzo/ui'
+import {
+  Bot,
+  CalendarClock,
+  CreditCard,
+  GitBranch,
+  Info,
+  Keyboard,
+  MessageSquareText,
+  Mic,
+  Palette,
+  Search,
+  Server,
+  Settings2,
+  ShieldCheck,
+  Smartphone,
+  X,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { config } from '~/data/iam.ts'
 import { useSpace } from '~/data/space.tsx'
+import { paint, rung } from '~/theme/theme.ts'
+import { useWidth } from '~/shell/useWidth.ts'
+import { AppearancePanel } from './AppearancePanel.tsx'
+import { billingUrl, useTeamSettings } from './preferences.ts'
+import { getTauriInvoke, KbdBadge } from './settingsPrimitives.tsx'
+import { resolveSettingsTab, type CanonicalSettingsTab, type SettingsTab } from './settingsRoute.ts'
+import { AboutPanel, BridgesPanel, McpZapPanel, SharingAccessPanel } from './SystemPanels.tsx'
+import {
+  ChatThreadsPanel,
+  DevicesPanel,
+  GeneralPanel,
+  KeybindingsPanel,
+  ModelsProvidersPanel,
+  ScheduledStandupsPanel,
+  VoiceOfficePanel,
+} from './WorkplacePanels.tsx'
 
-configure({ site: 'https://hanzo.ai', home: '/', brand: 'Hanzo Team', signUp: '/start' })
+export { resolveSettingsTab, type CanonicalSettingsTab, type SettingsTab }
 
-export type SettingsTab = 'general' | 'appearance' | 'ai' | 'account'
 export type DockIconMode = 'branded' | 'minimal'
 
-type TauriInvoke = <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>
-type TauriListen = <T = unknown>(
-  event: string,
-  handler: (event: { payload: T }) => void,
-) => Promise<() => void>
-
-interface TauriWindowLike {
-  __TAURI__?: {
-    core?: { invoke?: TauriInvoke }
-    event?: { listen?: TauriListen }
-  }
-  __TAURI_INTERNALS__?: {
-    invoke?: TauriInvoke
-  }
+function normalizeSettingsTab(tab: SettingsTab): CanonicalSettingsTab {
+  return resolveSettingsTab(tab, 'general')
 }
 
-function getTauriInvoke(): TauriInvoke | null {
-  if (typeof window === 'undefined') return null
-  const w = window as unknown as TauriWindowLike
-  return w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke ?? null
-}
-
-function getTauriListen(): TauriListen | null {
-  if (typeof window === 'undefined') return null
-  const w = window as unknown as TauriWindowLike
-  return w.__TAURI__?.event?.listen ?? null
-}
-
-function parseDockIconMode(value: unknown): DockIconMode {
-  return value === 'minimal' ? 'minimal' : 'branded'
-}
-
-type ModalListener = (tab: SettingsTab | null) => void
+type ModalListener = (tab: CanonicalSettingsTab | null) => void
 const modalListeners = new Set<ModalListener>()
-let activeTab: SettingsTab | null = null
+let activeModalTab: CanonicalSettingsTab | null = null
 
 export function openSettingsModal(tab: SettingsTab = 'general') {
-  activeTab = tab
-  for (const fn of modalListeners) fn(activeTab)
+  activeModalTab = normalizeSettingsTab(tab)
+  for (const fn of modalListeners) fn(activeModalTab)
 }
 
 export function closeSettingsModal() {
-  activeTab = null
+  activeModalTab = null
   for (const fn of modalListeners) fn(null)
 }
 
-function mapTab(tab: SettingsTab): string {
-  if (tab === 'ai') return 'model'
-  if (tab === 'account') return 'account'
-  return 'general'
+type SettingsGroupHeading = 'Preferences' | 'Agents & Workplace' | 'Connections' | 'System'
+
+type NavEntry = {
+  id: CanonicalSettingsTab
+  group: SettingsGroupHeading
+  label: string
+  keywords: string
+  icon: typeof Settings2
 }
 
-function DockIconToggleBar({ open }: { open: boolean }) {
-  const { t } = useI18n()
-  const [mode, setMode] = useState<DockIconMode>('branded')
-  const [saving, setSaving] = useState(false)
+export const SETTINGS_NAV_ITEMS: ReadonlyArray<NavEntry> = [
+  // Preferences
+  {
+    id: 'general',
+    group: 'Preferences',
+    label: 'General',
+    keywords: 'launch view startup desktop notifications default model enso effort workspace',
+    icon: Settings2,
+  },
+  {
+    id: 'appearance',
+    group: 'Preferences',
+    label: 'Appearance',
+    keywords: 'theme zen clay light dark system density cozy compact width sidebar contrast solidness font typography animations dock icon',
+    icon: Palette,
+  },
+  {
+    id: 'chat',
+    group: 'Preferences',
+    label: 'Chat & Threads',
+    keywords: 'enter to send effort bars word markdown math latex thread reply mattermost',
+    icon: MessageSquareText,
+  },
+  {
+    id: 'voice',
+    group: 'Preferences',
+    label: 'Voice & Office',
+    keywords: 'roam virtual office audio video camera koe voice noise suppression krisp push to talk',
+    icon: Mic,
+  },
+  {
+    id: 'keybindings',
+    group: 'Preferences',
+    label: 'Keybindings',
+    keywords: 'shortcuts keyboard hotkeys ctrl cmd quick switcher sidebar thread alt views',
+    icon: Keyboard,
+  },
 
-  useEffect(() => {
-    const invoke = getTauriInvoke()
-    if (!open || !invoke) return
+  // Agents & Workplace
+  {
+    id: 'models',
+    group: 'Agents & Workplace',
+    label: 'Models & Providers',
+    keywords: 'enso zen 6 coder ultra anthropic openai local bots @dev @cyber @ops @pm providers',
+    icon: Bot,
+  },
+  {
+    id: 'standups',
+    group: 'Agents & Workplace',
+    label: 'Scheduled Standups & Tasks',
+    keywords: 'daily async standup digest ci alert routing incidents tasks schedule',
+    icon: CalendarClock,
+  },
+  {
+    id: 'devices',
+    group: 'Agents & Workplace',
+    label: 'Devices',
+    keywords: 'phone mobile ios android download session desktop',
+    icon: Smartphone,
+  },
 
-    let active = true
-    invoke<string>('get_dock_icon_mode')
-      .then((res) => {
-        if (active) setMode(parseDockIconMode(res))
-      })
-      .catch(() => {
-        /* ignore if unavailable */
-      })
+  // Connections
+  {
+    id: 'bridges',
+    group: 'Connections',
+    label: 'Bridges & Source Control',
+    keywords: 'discord slack mattermost github linear webhooks federation',
+    icon: GitBranch,
+  },
+  {
+    id: 'mcp',
+    group: 'Connections',
+    label: 'MCP & ZAP',
+    keywords: 'hip-0300 mcp servers local zap bus hanzod node 3690 blockchain 36963',
+    icon: Server,
+  },
 
-    let unlisten: (() => void) | null = null
-    const listen = getTauriListen()
-    if (listen) {
-      Promise.resolve()
-        .then(() =>
-          listen<string>('dock-icon-mode-changed', (ev) => {
-            if (active) setMode(parseDockIconMode(ev.payload))
-          }),
-        )
-        .then((fn) => {
-          if (active) {
-            unlisten = fn
-          } else {
-            fn()
-          }
-        })
-        .catch(() => {
-          /* event listener permission is optional */
-        })
-    }
+  // System
+  {
+    id: 'access',
+    group: 'System',
+    label: 'Sharing & Access',
+    keywords: 'invite link guest channels sso hanzo.ai account billing pay sign out',
+    icon: ShieldCheck,
+  },
+  {
+    id: 'about',
+    group: 'System',
+    label: 'About',
+    keywords: 'version 1.1.1 tauri v2 github license hanzo team',
+    icon: Info,
+  },
+]
 
-    return () => {
-      active = false
-      if (unlisten) unlisten()
-    }
-  }, [open])
+const NAV_GROUPS: readonly SettingsGroupHeading[] = [
+  'Preferences',
+  'Agents & Workplace',
+  'Connections',
+  'System',
+]
 
-  const selectMode = (next: DockIconMode) => {
-    const invoke = getTauriInvoke()
-    if (!invoke || saving || next === mode) return
-    const previous = mode
-    setMode(next)
-    setSaving(true)
-    invoke<string>('set_dock_icon_mode', { mode: next })
-      .then((applied) => {
-        setMode(parseDockIconMode(applied))
-      })
-      .catch(() => {
-        setMode(previous)
-      })
-      .finally(() => {
-        setSaving(false)
-      })
-  }
+/** Below this width the navigation shrinks to its icons, so a phone keeps room for the panel. */
+const COMPACT = 640
 
-  const options: ReadonlyArray<{ id: DockIconMode; label: string }> = [
-    { id: 'branded', label: t('Branded') },
-    { id: 'minimal', label: t('Minimal') },
-  ]
 
-  return (
-    <XStack
-      data-slot="dock-icon-setting"
-      shrink={0}
-      px={24}
-      py={14}
-      gap={16}
-      items="center"
-      justify="space-between"
-      borderTopWidth={1}
-      borderColor="var(--pane-edge, var(--border))"
-      bg="var(--pane-fill, var(--card))"
-    >
-      <YStack gap={2} flex={1} minW={0}>
-        <Text fontSize="$3" fontWeight="600" color="$ink">
-          {t('Dock icon')}
-        </Text>
-        <Text fontSize="$1" color="$soft">
-          {t('Choose between the Hanzo H badge and minimal macOS Dock icon.')}
-        </Text>
-      </YStack>
-      <XStack
-        role="group"
-        aria-label={t('Dock icon')}
-        gap={6}
-        p={3}
-        rounded={9}
-        bg="var(--surface-card-emphasis)"
-        borderWidth={1}
-        borderColor="var(--pane-edge, var(--border))"
-        shrink={0}
-      >
-        {options.map((opt) => {
-          const selected = mode === opt.id
-          return (
-            <Box
-              key={opt.id}
-              render={<button type="button" disabled={saving} aria-pressed={selected} />}
-              onClick={() => selectMode(opt.id)}
-              py={5}
-              px={12}
-              rounded={7}
-              borderWidth={1}
-              borderStyle="solid"
-              cursor={saving ? 'wait' : 'pointer'}
-              bg={selected ? 'var(--edge, var(--white-14))' : 'transparent'}
-              borderColor={selected ? 'var(--borderColor, var(--white-22))' : 'transparent'}
-            >
-              <XStack items="center" gap={6}>
-                <Text fontSize="$2" fontWeight={selected ? '600' : '400'} color={selected ? '$ink' : '$soft'}>
-                  {opt.label}
-                </Text>
-                {selected ? <Check size={12} color="var(--primary)" aria-hidden /> : null}
-              </XStack>
-            </Box>
-          )
-        })}
-      </XStack>
-    </XStack>
-  )
-}
-
-function DesktopPreferencesDialog({
-  open,
-  onOpenChange,
-  initialSection = FIRST,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  initialSection?: string
-}) {
-  const { t } = useI18n()
-  const [active, setActive] = useState(initialSection)
-  const [filter, setFilter] = useState('')
-
-  useEffect(() => {
-    if (open) setActive(initialSection)
-  }, [open, initialSection])
-
-  const pickRow = (row: Row) => {
-    if (row.href) {
-      window.open(row.href, '_blank', 'noopener,noreferrer')
-      return
-    }
-    setActive(row.id)
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        data-slot="preferences-dialog"
-        width="94vw"
-        maxW={980}
-        height="84vh"
-        maxH={760}
-        p={0}
-        gap={0}
-        rounded={14}
-        overflow="hidden"
-        bg="var(--pane-fill, var(--card))"
-        borderWidth={1}
-        borderColor="var(--pane-edge, var(--border))"
-      >
-        <DialogTitle display="none">{t('Settings')}</DialogTitle>
-        <XStack flex={1} minH={0} width="100%">
-          <YStack
-            width={236}
-            shrink={0}
-            height="100%"
-            bg="var(--side-fill, var(--background))"
-            borderRightWidth={1}
-            borderColor="var(--pane-edge, var(--border))"
-            $max-md={{ width: 184 }}
-          >
-            <XStack px={12} pt={12} pb={8} shrink={0}>
-              <XStack
-                flex={1}
-                height={32}
-                px={10}
-                gap={7}
-                items="center"
-                rounded={8}
-                bg="var(--surface-card-emphasis)"
-                borderWidth={1}
-                borderColor="var(--pane-edge, var(--border))"
-              >
-                <Search size={13} color="var(--muted-foreground)" aria-hidden />
-                <Input
-                  unstyled
-                  value={filter}
-                  onChange={(e: { target: { value: string } }) => setFilter(e.target.value)}
-                  placeholder={t('Search settings')}
-                  aria-label={t('Search settings')}
-                  flex={1}
-                  minW={0}
-                  fontSize={13}
-                  color="var(--foreground)"
-                  placeholderTextColor="$placeholderColor"
-                />
-              </XStack>
-            </XStack>
-            <YStack flex={1} minH={0} px={8} pb={12} overflowY="auto" overflowX="hidden">
-              <SettingsList active={active} filter={filter} onPick={pickRow} onBack={() => onOpenChange(false)} />
-            </YStack>
-          </YStack>
-          <YStack flex={1} minW={0} minH={0} height="100%" bg="var(--pane-fill, var(--card))" position="relative">
-            <XStack position="absolute" t={12} r={14} z={5}>
-              <XStack
-                render={<button type="button" />}
-                aria-label={t('Close')}
-                onClick={() => onOpenChange(false)}
-                width={32}
-                height={32}
-                rounded={999}
-                items="center"
-                justify="center"
-                bg="var(--surface-card-emphasis)"
-                borderWidth={1}
-                borderColor="var(--pane-edge, var(--border))"
-                cursor="pointer"
-                hoverStyle={{ bg: 'var(--secondary)' }}
-              >
-                <X size={15} color="var(--foreground)" aria-hidden />
-              </XStack>
-            </XStack>
-            <SettingsPane id={active} />
-            {active === 'general' ? <DockIconToggleBar open={open} /> : null}
-          </YStack>
-        </XStack>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export function SettingsModal(_props: {
+export function SettingsModal(props: {
   user?: { name?: string; email?: string; owner?: string } | null
   orgName?: string
 }) {
-  const settings = useMemo(() => config(), [])
+  const { t } = useI18n()
   const { current } = useSpace()
-  const [tab, setTab] = useState<SettingsTab | null>(activeTab)
-  const hasTauriInvoke = getTauriInvoke() !== null
-
-  useEffect(() => {
-    if (current?.org) pick(current.org)
-  }, [current?.org])
+  const { updateSettings } = useTeamSettings()
+  const [tab, setTab] = useState<CanonicalSettingsTab | null>(activeModalTab)
+  const [filter, setFilter] = useState('')
+  const [dialogWidth, onDialogLayout] = useWidth()
+  const compact = dialogWidth < COMPACT
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     const fn: ModalListener = (next) => setTab(next)
     modalListeners.add(fn)
+    if (activeModalTab !== null) setTab(activeModalTab)
+    if (typeof window !== 'undefined') {
+      ;(window as unknown as { __HANZO_OPEN_SETTINGS__?: typeof openSettingsModal }).__HANZO_OPEN_SETTINGS__ =
+        openSettingsModal
+    }
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === ',') {
         e.preventDefault()
-        openSettingsModal(activeTab ?? 'general')
-      } else if (e.key === 'Escape' && activeTab) {
-        closeSettingsModal()
+        openSettingsModal(activeModalTab ?? 'general')
+        return
+      }
+      if (!activeModalTab) return
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null
+        const inField =
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        if (!inField) {
+          e.preventDefault()
+          searchInputRef.current?.focus()
+          searchInputRef.current?.select()
+        }
+      } else if (e.key === 'Escape') {
+        if (filter.trim()) {
+          e.preventDefault()
+          e.stopPropagation()
+          setFilter('')
+        } else {
+          closeSettingsModal()
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -340,28 +230,300 @@ export function SettingsModal(_props: {
       modalListeners.delete(fn)
       window.removeEventListener('keydown', onKey)
     }
-  }, [])
+  }, [filter])
 
-  const initialSection = tab ? mapTab(tab) : 'general'
-  const handleOpenChange = (next: boolean) => {
-    if (!next) closeSettingsModal()
-  }
+  useEffect(() => {
+    const invoke = getTauriInvoke()
+    if (!tab || !invoke) return
+    invoke<string>('get_dock_icon_mode')
+      .then((m) => updateSettings({ dockIcon: m === 'minimal' ? 'minimal' : 'branded' }))
+      .catch(() => {})
+  }, [tab, updateSettings])
+
+  const activeSection: CanonicalSettingsTab = tab ?? 'general'
+  const filteredNav = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    if (!q) return SETTINGS_NAV_ITEMS
+    return SETTINGS_NAV_ITEMS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        item.keywords.includes(q),
+    )
+  }, [filter])
+
+  const activeMeta = SETTINGS_NAV_ITEMS.find((n) => n.id === activeSection) ?? SETTINGS_NAV_ITEMS[0]!
+  const ActiveIcon = activeMeta.icon
+  const userName = props.user?.name || 'Workspace Member'
+  const ownerOrg = props.user?.owner && props.user.owner !== 'hanzo' ? props.user.owner : null
+  const orgPayHref = billingUrl(current?.org ?? ownerOrg)
 
   return (
-    <IamProvider config={settings}>
-      {hasTauriInvoke ? (
-        <DesktopPreferencesDialog
-          open={tab !== null}
-          onOpenChange={handleOpenChange}
-          initialSection={initialSection}
-        />
-      ) : (
-        <PreferencesDialog
-          open={tab !== null}
-          onOpenChange={handleOpenChange}
-          initialSection={initialSection}
-        />
-      )}
-    </IamProvider>
+    <Dialog open={tab !== null} onOpenChange={(open: boolean) => !open && closeSettingsModal()}>
+      <DialogContent
+        showCloseButton={false}
+        data-slot="preferences-dialog"
+        data-testid="hanzo-settings-modal"
+        width="94vw"
+        maxW={1020}
+        height="86vh"
+        maxH={760}
+        p={0}
+        gap={0}
+        rounded={14}
+        overflow="hidden"
+        borderWidth={1}
+        style={{
+          backgroundColor: paint.settingsStage,
+          borderColor: paint.settingsBorder,
+        }}
+      >
+        <DialogTitle display="none">{t('Settings')}</DialogTitle>
+
+        <XStack flex={1} minH={0} width="100%" onLayout={onDialogLayout}>
+          {/* Left 232px Grouped Navigation Rail (matches Hanzo Dev SettingsSidebarNav) */}
+          <YStack
+            width={compact ? 48 : 232}
+            shrink={0}
+            height="100%"
+            borderRightWidth={1}
+            style={{
+              backgroundColor: paint.settingsNav,
+              borderColor: paint.settingsBorder,
+            }}
+            data-testid="settings-sidebar-nav"
+          >
+            {/* Search settings + `/` shortcut — the icon rail of a phone has no room for it */}
+            {compact ? null : (
+            <XStack px={10} pt={12} pb={8} shrink={0}>
+              <XStack
+                flex={1}
+                height={32}
+                px={9}
+                gap={7}
+                items="center"
+                rounded={8}
+                borderWidth={1}
+                style={{
+                  backgroundColor: paint.settingsCard,
+                  borderColor: paint.settingsBorder,
+                }}
+              >
+                <Search size={13} color={paint.mute} />
+                <Input
+                  ref={searchInputRef as never}
+                  unstyled
+                  value={filter}
+                  onChange={(e: { target: { value: string } }) => setFilter(e.target.value)}
+                  placeholder={t('Search settings')}
+                  aria-label={t('Search settings')}
+                  flex={1}
+                  minW={0}
+                  fontSize={12}
+                  color="$color12"
+                />
+                {filter.trim() ? (
+                  <Box
+                    render={<button type="button" aria-label="Clear search" />}
+                    onClick={() => {
+                      setFilter('')
+                      searchInputRef.current?.focus()
+                    }}
+                    cursor="pointer"
+                    style={{ background: 'transparent', border: 'none', padding: 2, display: 'inline-flex' }}
+                  >
+                    <X size={12} color={paint.mute} />
+                  </Box>
+                ) : (
+                  <KbdBadge keys="/" />
+                )}
+              </XStack>
+            </XStack>
+            )}
+
+            {/* Grouped Navigation Items */}
+            <YStack flex={1} minH={0} px={compact ? 4 : 8} pt={compact ? 10 : 0} pb={10} gap={14} overflowY="auto">
+              {filteredNav.length === 0 ? (
+                <YStack py={20} px={8} items="center">
+                  <SizableText fontSize={12} style={{ color: paint.dim }}>
+                    No settings found
+                  </SizableText>
+                </YStack>
+              ) : (
+                NAV_GROUPS.map((grp) => {
+                  const rows = filteredNav.filter((r) => r.group === grp)
+                  if (rows.length === 0) return null
+                  return (
+                    <YStack key={grp} gap={2}>
+                      <SizableText
+                        display={compact ? 'none' : undefined}
+                        fontSize={11}
+                        fontWeight="600"
+                        px={8}
+                        py={2}
+                        style={{ color: paint.dim, letterSpacing: 0.2 }}
+                      >
+                        {grp}
+                      </SizableText>
+                      {rows.map((row) => {
+                        const Icon = row.icon
+                        const isCurrent = row.id === activeSection
+                        return (
+                          <Box
+                            key={row.id}
+                            render={
+                              <button
+                                type="button"
+                                aria-current={isCurrent ? 'page' : undefined}
+                                aria-label={row.label}
+                                title={compact ? row.label : undefined}
+                                data-testid={`settings-nav-${row.id}`}
+                              />
+                            }
+                            onClick={() => setTab(row.id)}
+                            px={9}
+                            py={6.5}
+                            rounded={7}
+                            cursor="pointer"
+                            style={{
+                              border: 'none',
+                              textAlign: 'left',
+                              backgroundColor: isCurrent
+                                ? paint.settingsRowActive
+                                : 'transparent',
+                            }}
+                          >
+                            <XStack items="center" gap={8} minW={0}>
+                              <Icon
+                                size={14}
+                                color={isCurrent ? paint.accent : paint.mute}
+                              />
+                              <Text
+                                display={compact ? 'none' : undefined}
+                                fontSize={12.5}
+                                fontWeight={isCurrent ? '600' : '500'}
+                                numberOfLines={1}
+                                style={{ color: isCurrent ? paint.ink : paint.mute, flex: 1 }}
+                              >
+                                {row.label}
+                              </Text>
+                            </XStack>
+                          </Box>
+                        )
+                      })}
+                    </YStack>
+                  )
+                })
+              )}
+            </YStack>
+
+            {/* Bottom hanzo.ai Identity & Billing Footer */}
+            <XStack
+              px={compact ? 4 : 12}
+              py={9}
+              items="center"
+              justify="space-between"
+              gap={8}
+              borderTopWidth={1}
+              style={{ borderColor: paint.settingsBorder }}
+            >
+              <YStack flex={1} minW={0} display={compact ? 'none' : 'flex'}>
+                <Text fontSize={11.5} fontWeight="600" numberOfLines={1} style={{ color: paint.ink }}>
+                  {userName}
+                </Text>
+                <Text fontSize={10.5} numberOfLines={1} style={{ color: paint.dim }}>
+                  {`${props.orgName || 'Hanzo'} · hanzo.ai`}
+                </Text>
+              </YStack>
+              <Box
+                render={<a href={orgPayHref} target="_blank" rel="noopener noreferrer" aria-label="Billing" data-testid="settings-billing-link" />}
+                px={7}
+                py={3}
+                rounded={5}
+                style={{
+                  textDecoration: 'none',
+                  border: `1px solid ${paint.settingsBorder}`,
+                  backgroundColor: paint.settingsCard,
+                }}
+              >
+                {compact ? (
+                  <CreditCard size={14} color={paint.mute} />
+                ) : (
+                  <Text fontSize={10.5} fontWeight="600" style={{ color: paint.mute }}>
+                    Billing
+                  </Text>
+                )}
+              </Box>
+            </XStack>
+          </YStack>
+
+          {/* Right Scrollable Content Column */}
+          <YStack
+            flex={1}
+            minW={0}
+            minH={0}
+            height="100%"
+            style={{ backgroundColor: paint.settingsStage }}
+          >
+            {/* 48px Crisp Top Section Bar */}
+            <XStack
+              height={48}
+              px={compact ? 12 : 22}
+              items="center"
+              justify="space-between"
+              borderBottomWidth={1}
+              shrink={0}
+              style={{ borderColor: paint.settingsBorder }}
+            >
+              <XStack items="center" gap={8}>
+                <ActiveIcon size={15} color={paint.accent} />
+                <SizableText size={rung.row} fontWeight="600" style={{ color: paint.ink }}>
+                  {activeMeta.label}
+                </SizableText>
+                <Text fontSize={11.5} style={{ color: paint.dim }}>
+                  {`· ${activeMeta.group}`}
+                </Text>
+              </XStack>
+
+              <Box
+                render={<button type="button" aria-label={t('Close')} data-testid="settings-close-btn" />}
+                onClick={closeSettingsModal}
+                width={28}
+                height={28}
+                rounded={7}
+                items="center"
+                justify="center"
+                cursor="pointer"
+                style={{
+                  border: `1px solid ${paint.settingsBorder}`,
+                  backgroundColor: paint.settingsCard,
+                  display: 'inline-flex',
+                }}
+              >
+                <X size={14} color={paint.accent} />
+              </Box>
+            </XStack>
+
+            {/* Scrollable Settings Cards Container */}
+            <YStack flex={1} minH={0} p={compact ? 12 : 24} overflowY="auto">
+              <YStack width="100%" maxW={720} style={{ marginInline: 'auto' }}>
+                {activeSection === 'general' ? <GeneralPanel /> : null}
+                {activeSection === 'appearance' ? <AppearancePanel /> : null}
+                {activeSection === 'chat' ? <ChatThreadsPanel /> : null}
+                {activeSection === 'voice' ? <VoiceOfficePanel /> : null}
+                {activeSection === 'keybindings' ? <KeybindingsPanel /> : null}
+                {activeSection === 'models' ? <ModelsProvidersPanel /> : null}
+                {activeSection === 'standups' ? <ScheduledStandupsPanel /> : null}
+                {activeSection === 'devices' ? <DevicesPanel /> : null}
+                {activeSection === 'bridges' ? <BridgesPanel /> : null}
+                {activeSection === 'mcp' ? <McpZapPanel /> : null}
+                {activeSection === 'access' ? <SharingAccessPanel onCloseModal={closeSettingsModal} /> : null}
+                {activeSection === 'about' ? <AboutPanel /> : null}
+              </YStack>
+            </YStack>
+          </YStack>
+        </XStack>
+      </DialogContent>
+    </Dialog>
   )
 }

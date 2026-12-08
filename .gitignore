@@ -7,3 +7,6 @@ LLM.md
 /public/bots
 /public/memoji
 /public/personas
+/dist-release
+test-results/
+playwright-report/
