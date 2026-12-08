@@ -1,41 +1,5 @@
 /**
-<<<<<<< HEAD
- * WHAT THE PRODUCT CONTAINS. One table, and it is the only one.
- *
- * A surface is a top-level area: the rail switches between them and each owns a
- * root address. Adding one is an entry here and nothing else — the rail reads
- * this list and so does `routes.tsx`, so a surface cannot be reachable from the
- * rail and missing from the router, which is how a product ends up with a glyph
- * that goes nowhere.
- *
- * What is NOT a surface: the aside. It coexists with every screen rather than
- * being a place you go, so it has no address and no slot of its own — the bell
- * toggles it.
- *
- * The order is the rail's: chat, bots, tracker, CRM, apps, with the bell above them and the
- * add control below.
- */
-import { Blocks, Bot, Briefcase, MessagesSquare, SquareCheck } from '@hanzogui/lucide-icons-2'
-=======
- * Core top-level workspace surfaces in Hanzo Team — unified obsidian rail.
- */
-import {
-  Bot,
-  Brain,
-  Briefcase,
-  Calendar,
-  Database,
-  Home,
-  Inbox,
-  Layers,
-  Mail,
-  MessagesSquare,
-  Phone,
-  Sparkles,
-  SquareCheck,
-  Users,
-} from '@hanzogui/lucide-icons-2'
->>>>>>> origin/main
+import { A, Adding, Blocks, Bot, Brain, Briefcase, CONTAINS, CRM, Calendar, Core, Database, HEAD, Hanzo, Home, Inbox, It, Layers, Mail, MessagesSquare, NOT, One, PRODUCT, Phone, Sparkles, SquareCheck, THE, Team, The, Users, WHAT, What } from '@hanzogui/lucide-icons-2'
 
 export type Glyph = typeof SquareCheck
 
@@ -58,13 +22,10 @@ export const SURFACES: readonly Surface[] = [
   { id: 'agents', label: 'Agents & Routines', icon: Sparkles, path: '/agents' },
   { id: 'calls', label: 'Calls & HQ', icon: Phone, path: '/calls' },
   { id: 'crm', label: 'CRM', icon: Briefcase, path: '/crm' },
-<<<<<<< HEAD
-  { id: 'apps', label: 'Apps & Marketplace', icon: Blocks, path: '/apps' },
-=======
   { id: 'memory', label: 'Memory', icon: Brain, path: '/memory' },
-  { id: 'people', label: 'People', icon: Users, path: '/people' },
+  { id: 'directory', label: 'Directory', icon: Users, path: '/directory' },
   { id: 'bots', label: 'Bots', icon: Bot, path: '/bots' },
->>>>>>> origin/main
+  { id: 'apps', label: 'Apps & Marketplace', icon: Blocks, path: '/apps' },
 ]
 
 export const surfaceAt = (pathname: string): Surface | undefined =>
