@@ -1,5 +1,23 @@
 /**
-import { A, Adding, Blocks, Bot, Brain, Briefcase, CONTAINS, CRM, Calendar, Core, Database, HEAD, Hanzo, Home, Inbox, It, Layers, Mail, MessagesSquare, NOT, One, PRODUCT, Phone, Sparkles, SquareCheck, THE, Team, The, Users, WHAT, What } from '@hanzogui/lucide-icons-2'
+ * Core top-level workspace surfaces in Hanzo Team — unified obsidian rail.
+ */
+import {
+  Blocks,
+  Bot,
+  Brain,
+  Briefcase,
+  Calendar,
+  Database,
+  Home,
+  Inbox,
+  Layers,
+  Mail,
+  MessagesSquare,
+  Phone,
+  Sparkles,
+  SquareCheck,
+  Users,
+} from '@hanzogui/lucide-icons-2'
 
 export type Glyph = typeof SquareCheck
 
