@@ -30,3 +30,24 @@ export const press = (act: () => void, label?: string) => ({
     act()
   },
 })
+
+/**
+ * A popover's trigger. `Popover.Trigger` toggles its popover on a press, so a
+ * trigger that also toggled the same state opened it and shut it in one press.
+ * Measured: every such menu opened from Enter, which only the handler above
+ * hears, and never from a pointer. This adds only what a div lacks (the role,
+ * the stop and the keys), and a key presses the element, so the popover hears
+ * one press either way.
+ */
+export const trigger = (label?: string) => ({
+  role: 'button' as const,
+  tabIndex: 0,
+  cursor: 'pointer' as const,
+  'aria-haspopup': 'menu' as const,
+  ...(label ? { 'aria-label': label } : {}),
+  onKeyDown: (e: Press & { currentTarget: unknown }) => {
+    if (e.nativeEvent.key !== 'Enter' && e.nativeEvent.key !== ' ') return
+    e.preventDefault()
+    ;(e.currentTarget as { click?: () => void } | null)?.click?.()
+  },
+})

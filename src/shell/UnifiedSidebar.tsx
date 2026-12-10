@@ -49,7 +49,7 @@ import {
 } from '~/workspace/store.ts'
 import { openConnectModal } from './ConnectOrgModal.tsx'
 import { openCreateModal } from './CreateModal.tsx'
-import { press } from './press.ts'
+import { press, trigger } from './press.ts'
 import { surfaceAt } from './surfaces.ts'
 import { SurfaceNavSection } from './SurfaceNavSection.tsx'
 import {
@@ -194,7 +194,7 @@ export function UnifiedSidebar({
         <Popover open={orgMenuOpen} onOpenChange={setOrgMenuOpen} placement="bottom-start" allowFlip stayInFrame>
           <Popover.Trigger asChild>
             <XStack
-              {...press(() => setOrgMenuOpen((v) => !v), `${surfaceTitle} · ${activeOrg?.name || 'Workspace'}`)}
+              {...trigger(`${surfaceTitle} · ${activeOrg?.name || 'Workspace'}`)}
               px={4}
               py={4}
               rounded={6}
@@ -720,7 +720,7 @@ export function UnifiedSidebar({
         <Popover open={userMenuOpen} onOpenChange={setUserMenuOpen} placement="top-start" allowFlip stayInFrame>
           <Popover.Trigger asChild>
             <XStack
-              {...press(() => setUserMenuOpen((v) => !v), 'User profile & status')}
+              {...trigger('User profile & status')}
               flex={1}
               minW={0}
               py={4}

@@ -50,7 +50,7 @@ import {
 import { ContextMenu, type ContextMenuItem, type ContextMenuPosition } from './ContextMenu.tsx'
 import { DesktopAppMenu, DesktopWindowControls, dragDesktopWindow, toggleDesktopMaximize } from './DesktopWindowChrome.tsx'
 import { STEP } from './measure.ts'
-import { press } from './press.ts'
+import { press, trigger } from './press.ts'
 import {
   activateTab,
   closeOtherTabs,
@@ -778,7 +778,7 @@ export function RailAccountMenu({
     <Popover open={open} onOpenChange={setOpen} placement="right-end" allowFlip stayInFrame>
       <Popover.Trigger asChild>
         <YStack
-          {...press(() => setOpen(!open), `${userName} account`)}
+          {...trigger(`${userName} account`)}
           width={STEP}
           height={STEP}
           rounded={10}
