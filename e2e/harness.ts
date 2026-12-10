@@ -3,6 +3,7 @@
  * page routes answering /v1/* and the transactor socket in the backend's real shapes.
  */
 import type { Page } from '@playwright/test'
+import { brand } from '../src/data/brand.ts'
 import { body as zapBody, decode as zapDecode, encode as zapEncode, frame as zapFrame, Kind as ZapKind } from '../src/data/zap.ts'
 
 export const SPACE_UUID = '1b4e2a27-e93f-4e94-a162-4a879b7d7940'
@@ -124,7 +125,7 @@ export async function setupContractHarness(page: Page, options: HarnessOptions =
 
   const nowSec = Math.floor(Date.now() / 1000)
   const accessToken = makeSyntheticJwt({
-    iss: 'https://hanzo.id',
+    iss: brand.issuer,
     aud: ['hanzo-app'],
     sub: HUMAN_UUID,
     name: 'Alice Engineer',
@@ -286,11 +287,17 @@ export async function setupContractHarness(page: Page, options: HarnessOptions =
     })
   })
 
-  // Intercept IAM discovery and userinfo at the issuer (src/data/brand.ts).
-  await page.route(/^https:\/\/hanzo\.ai\/\.well-known\/openid-configuration$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ userinfo_endpoint: 'https://hanzo.ai/v1/iam/oauth/userinfo' }) }),
+  // Intercept IAM discovery and userinfo at the issuer the app itself signs in
+  // with: a hardcoded host went stale when the issuer moved and every signed-in
+  // test fell through to the live site.
+  await page.route((url) => url.origin === brand.issuer && url.pathname === '/.well-known/openid-configuration', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ userinfo_endpoint: `${brand.issuer}/v1/iam/oauth/userinfo` }),
+    }),
   )
-  await page.route(/^https:\/\/hanzo\.(id|ai)\/v1\/iam\//, async (route) => {
+  await page.route((url) => url.origin === brand.issuer && url.pathname.startsWith('/v1/iam/'), async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
