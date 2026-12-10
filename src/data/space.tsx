@@ -34,7 +34,6 @@ import {
   unseenOrg,
   type SpaceRow,
 } from './account.ts'
-import { team } from './api.ts'
 import { invalidate } from './query.ts'
 import { useSession } from './session.tsx'
 import { Socket, type Plane, type Standing as Plane_ } from './socket.ts'
@@ -82,8 +81,6 @@ export type Space = {
   notice: string | null
   /** Provision workspace membership in place via the IAM bearer token. */
   enrolNow: () => Promise<boolean>
-  /** Where to go to be enrolled. A full-page trip through the issuer. */
-  enrolment: string
 }
 
 const Held = createContext<Space | null>(null)
@@ -96,17 +93,6 @@ export const useSpace = (): Space => {
 
 /** The last space someone opened, so a reload lands where they were. */
 const LAST = 'team.space'
-
-/**
- * The team subsystem's own way in.
- *
- * This is not a second sign-in. It is the same issuer: the server starts its
- * own OIDC round trip, and because IAM already holds this browser's session it
- * completes without asking anything. What it produces is what only it can — the
- * account row this deployment resolves a token's subject against, and a default
- * space in every org the person belongs to.
- */
-const enrolmentUrl = (): string => `${team.account}/auth/openid`
 
 export const Space = ({ children }: { children: ReactNode }) => {
   const { standing: session, guest, renew } = useSession()
@@ -279,9 +265,6 @@ export const Space = ({ children }: { children: ReactNode }) => {
       refusal,
       notice,
       enrolNow,
-      get enrolment() {
-        return enrolmentUrl()
-      },
     }),
     [standing, all, current, role, choose, plane, connection, refusal, notice, enrolNow],
   )
