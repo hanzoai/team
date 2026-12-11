@@ -49,18 +49,45 @@ const setupSmokeHarness = (page: Page) =>
     inbox: [],
   })
 
-test('workspace boot renders core layout, channels, and workforce roster with zero console/page errors', async ({ page }) => {
+test('workspace boot renders core layout and channels with zero console/page errors', async ({ page }) => {
   const h = await setupSmokeHarness(page)
 
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
   await expect(page.getByTestId('home-v88-workspace')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('team-left-sidebar')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByTestId('workforce-roster-rhs')).toBeVisible({ timeout: 15_000 })
+  // Home's sidebar is its chronological feed: the channels are rows in it, not a CHANNELS list.
+  const feed = page.getByTestId('sidebar-workspaces')
+  await expect(feed.getByRole('button', { name: 'general', exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(feed.getByRole('button', { name: 'engineering', exact: true })).toBeVisible()
+  await expect(page.getByTestId('sidebar-channel-general')).toHaveCount(0)
+
+  // A channel row opens its room, where the sidebar lists every channel.
+  await feed.getByRole('button', { name: 'general', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/chat/${GENERAL_CH_ID}$`))
   await expect(page.getByTestId('sidebar-channel-general')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByTestId('sidebar-channel-engineering')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('sidebar-channel-engineering')).toBeVisible()
 
   expect(h.pageErrors).toEqual([])
   expect(h.consoleErrors).toEqual([])
+})
+
+test('the workforce roster starts collapsed by default', async ({ page }) => {
+  await setupSmokeHarness(page)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('sidebar-workspaces').getByRole('button', { name: 'general', exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('workforce-roster-rhs')).toHaveCount(0)
+})
+
+test('the workforce roster opens on launch when Settings says Open', async ({ page }) => {
+  const h = await setupSmokeHarness(page)
+  await page.addInitScript(() => {
+    localStorage.setItem('hanzo.team.settings.v1', JSON.stringify({ rightPaneDefault: 'open' }))
+  })
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  const roster = page.getByTestId('workforce-roster-rhs')
+  await expect(roster).toBeVisible({ timeout: 15_000 })
+  await expect(roster).toContainText('Your workforce')
+  expect(h.pageErrors).toEqual([])
 })
 
 test('channel switching navigates between #general and #engineering and updates active view', async ({ page }) => {
@@ -71,7 +98,9 @@ test('channel switching navigates between #general and #engineering and updates 
   await expect(page.getByTestId('sidebar-channel-general')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('sidebar-channel-engineering')).toBeVisible({ timeout: 15_000 })
 
-  await expect(page.getByText('# general')).toBeVisible()
+  // The tab bar names the room too; the stage header is the one this checks.
+  const stage = page.getByTestId('engineering-main-stage')
+  await expect(stage.getByText('# general')).toBeVisible()
   await expect(page.getByText('Company-wide announcements').first()).toBeVisible()
   await expect(page.getByText('Build check complete on Node 22; open thread for peer audit details.')).toBeVisible()
   await expect(page.getByText('Engineering channel active')).toHaveCount(0)
@@ -85,7 +114,7 @@ test('channel switching navigates between #general and #engineering and updates 
     )
     .toBe(true)
 
-  await expect(page.getByText('# engineering')).toBeVisible()
+  await expect(stage.getByText('# engineering')).toBeVisible()
   await expect(page.getByText('Core build & runtime').first()).toBeVisible()
   await expect(page.getByText('Engineering channel active — Vite production bundle verified.')).toBeVisible()
   await expect(page.getByText('Build check complete on Node 22; open thread for peer audit details.')).toHaveCount(0)
