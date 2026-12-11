@@ -66,35 +66,77 @@ const Said = ({ ink, grey }: { ink: string; grey?: string }) => (
 )
 
 /**
- * The product, edge to edge in its pane. Both captures are in the page; the theme class on
- * `<html>` hides the other one (tokens.css), and a hidden lazy image is never fetched.
+ * The product, framed without cropping inside its pane. Both captures are in the page; the
+ * theme class on `<html>` hides the other one (tokens.css), and a hidden lazy image is never
+ * fetched.
+ *
+ * Uses `objectFit: 'contain'` inside an explicit 16:9 frame (never `objectFit: 'cover'` or a
+ * horizontal crop offset) and renders the `Demo` chip in a dedicated non-overlapping bar above
+ * the frame so the workspace sidebar (`Home`, `Last hour`, user avatar) and top tab bar are
+ * never clipped or overlapped at any viewport width (mobile · duo · laptop · desktop).
  */
-const Picture = ({ shot, focus = 'left top', inset = false }: { shot: Shot; focus?: string; inset?: boolean }) => (
+const Picture = ({ shot, inset = false }: { shot: Shot; inset?: boolean }) => (
   <div
+    data-slot="landing-picture"
     style={{
-      position: 'relative',
-      overflow: 'hidden',
+      display: 'flex',
+      flexDirection: 'column',
+      justifyContent: 'center',
       width: '100%',
       height: '100%',
       flex: inset ? 1 : undefined,
+      minWidth: 0,
       minHeight: 0,
-      aspectRatio: '16 / 9',
-      borderRadius: inset ? 12 : undefined,
+      padding: inset ? 0 : 'clamp(12px, 2vw, 24px)',
+      gap: 10,
+      boxSizing: 'border-box',
     }}
   >
-    {(['light', 'dark'] as const).map((theme) => (
-      <img
-        key={theme}
-        data-shot={theme}
-        src={shotSrc(shot, theme)}
-        alt={shot.alt}
-        loading="lazy"
-        style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: focus }}
-      />
-    ))}
-    <Chip position="absolute" t={12} l={12} px={12} bg="$background">
-      Demo
-    </Chip>
+    <div
+      data-slot="landing-picture-bar"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        flexShrink: 0,
+      }}
+    >
+      <Chip px={12} bg="$background">
+        Demo
+      </Chip>
+    </div>
+    <div
+      data-slot="landing-picture-frame"
+      style={{
+        position: 'relative',
+        overflow: 'hidden',
+        width: '100%',
+        maxHeight: '100%',
+        aspectRatio: '16 / 9',
+        borderRadius: inset ? 12 : 10,
+        border: '1px solid var(--border)',
+        background: 'var(--background)',
+      }}
+    >
+      {(['light', 'dark'] as const).map((theme) => (
+        <img
+          key={theme}
+          data-shot={theme}
+          src={shotSrc(shot, theme)}
+          alt={shot.alt}
+          loading="lazy"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            objectPosition: 'center center',
+            display: 'block',
+          }}
+        />
+      ))}
+    </div>
   </div>
 )
 
@@ -191,7 +233,7 @@ export function TeamLanding() {
               </div>
             </Pane>
             <Pane media>
-              <Picture shot={SHOTS.home} focus="35% top" />
+              <Picture shot={SHOTS.home} />
             </Pane>
           </Course>
 
