@@ -4,9 +4,13 @@
  */
 import { SizableText, YStack } from '@hanzo/ui'
 import {
+  Activity,
+  Blocks,
+  BookOpen,
   Briefcase,
   Building2,
   Calendar,
+  CalendarClock,
   ClipboardList,
   Code2,
   Component,
@@ -16,6 +20,7 @@ import {
   Folder,
   FolderKanban,
   Hash,
+  Home,
   Image,
   Inbox as InboxIcon,
   Layers,
@@ -29,6 +34,7 @@ import {
   Video,
 } from '@hanzogui/lucide-icons-2'
 
+import { useNeedsYouCount } from '~/inbox/pulseStore.ts'
 import { paint } from '~/theme/theme.ts'
 import type { AttentionItem, SpaceDeliverable, WorkspaceChannel } from '~/workspace/seed.ts'
 import { selectHomeConversation, useHomeChats } from '~/workspaces/homeChatStore.ts'
@@ -93,7 +99,7 @@ export function SurfaceNavSection({
   channels = [],
   attention,
   spaces,
-  inboxUnread,
+  inboxUnread: _inboxUnread,
   threadsCount,
   voiceConnected,
   homeFilter = 'all',
@@ -112,6 +118,117 @@ export function SurfaceNavSection({
 }) {
   const { files: studioFiles } = useStudioFiles()
   const { conversations: homeChats, activeId: activeHomeChatId } = useHomeChats()
+  const needsYouCount = useNeedsYouCount()
+
+  const pulsePrimaryNav = (
+    <YStack gap={12}>
+      <YStack gap={2} data-testid="sidebar-pulse-nav">
+        <SectionHead label="PULSE" />
+        <WorkspaceNavItem
+          label="Home"
+          icon={<Home size={14} color={pathname === '/home' || pathname === '/' ? paint.ink : paint.mute} />}
+          active={pathname === '/home' || pathname === '/'}
+          onPress={() => {
+            selectHomeConversation(null)
+            navigate('/home')
+          }}
+          testId="nav-pulse-home"
+        />
+        <WorkspaceNavItem
+          label="Inbox"
+          badge={needsYouCount !== undefined && needsYouCount > 0 ? String(needsYouCount) : undefined}
+          liveDot={needsYouCount !== undefined && needsYouCount > 0}
+          icon={<InboxIcon size={14} color={pathname.startsWith('/inbox') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/inbox')}
+          onPress={() => navigate('/inbox')}
+          testId="nav-pulse-inbox"
+        />
+        <WorkspaceNavItem
+          label="Activity"
+          icon={<Activity size={14} color={pathname.startsWith('/activity') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/activity')}
+          onPress={() => navigate('/activity')}
+          testId="nav-pulse-activity"
+        />
+        <WorkspaceNavItem
+          label="Briefing"
+          icon={<BookOpen size={14} color={pathname.startsWith('/briefing') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/briefing')}
+          onPress={() => navigate('/briefing')}
+          testId="nav-pulse-briefing"
+        />
+        <WorkspaceNavItem
+          label="Schedule"
+          icon={<CalendarClock size={14} color={pathname.startsWith('/schedule') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/schedule')}
+          onPress={() => navigate('/schedule')}
+          testId="nav-pulse-schedule"
+        />
+      </YStack>
+
+      <YStack gap={2} data-testid="sidebar-lower-workspaces">
+        <SectionHead label="WORKSPACES" />
+        <WorkspaceNavItem
+          label="Sessions"
+          badge={threadsCount > 0 ? String(threadsCount) : undefined}
+          icon={<MessagesSquare size={13} color={pathname.startsWith('/sessions') || pathname.startsWith('/threads') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/sessions') || pathname.startsWith('/threads')}
+          onPress={() => navigate('/sessions')}
+          testId="nav-ws-sessions"
+        />
+        <WorkspaceNavItem
+          label="Tasks"
+          icon={<SquareCheck size={13} color={pathname.startsWith('/issues') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/issues')}
+          onPress={() => navigate('/issues')}
+          testId="nav-ws-work"
+        />
+        <WorkspaceNavItem
+          label="Agents"
+          icon={<Sparkles size={13} color={pathname.startsWith('/agents') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/agents')}
+          onPress={() => navigate('/agents')}
+          testId="nav-ws-agents"
+        />
+        <WorkspaceNavItem
+          label="Chat"
+          icon={<Hash size={13} color={pathname.startsWith('/chat') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/chat')}
+          onPress={() => navigate('/chat')}
+          testId="nav-ws-chat"
+        />
+        <WorkspaceNavItem
+          label="Mail"
+          icon={<Mail size={13} color={pathname.startsWith('/mail') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/mail')}
+          onPress={() => navigate('/mail')}
+          testId="nav-ws-mail"
+        />
+        <WorkspaceNavItem
+          label="Docs"
+          icon={<Layers size={13} color={pathname.startsWith('/spaces') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/spaces')}
+          onPress={() => navigate('/spaces')}
+          testId="nav-ws-spaces"
+        />
+        <WorkspaceNavItem
+          label="Apps"
+          icon={<Blocks size={13} color={pathname.startsWith('/apps') ? paint.ink : paint.mute} />}
+          active={pathname.startsWith('/apps')}
+          onPress={() => navigate('/apps')}
+          testId="nav-ws-apps"
+        />
+      </YStack>
+    </YStack>
+  )
+
+  if (surfaceId === 'activity' || surfaceId === 'briefing' || surfaceId === 'schedule' || surfaceId === 'inbox') {
+    return (
+      <YStack gap={12} data-testid="sidebar-workspaces">
+        {pulsePrimaryNav}
+      </YStack>
+    )
+  }
 
   if (surfaceId === 'home') {
     type FeedItem = {
@@ -220,6 +337,7 @@ export function SurfaceNavSection({
 
     return (
       <YStack gap={12} data-testid="sidebar-workspaces">
+        {pulsePrimaryNav}
         {grouped.map(({ bucket, items }) => (
           <YStack key={bucket} gap={2}>
             <SectionHead label={bucket} />
@@ -290,13 +408,13 @@ export function SurfaceNavSection({
     )
   }
 
-  if (surfaceId === 'inbox' || surfaceId === 'mail') {
+  if (surfaceId === 'mail') {
     return (
       <YStack gap={2} data-testid="sidebar-workspaces">
         <SectionHead label="TRIAGE" />
         <WorkspaceNavItem
-          label="Workspace Inbox"
-          badge={inboxUnread > 0 ? String(inboxUnread) : undefined}
+          label="Inbox"
+          badge={needsYouCount !== undefined && needsYouCount > 0 ? String(needsYouCount) : undefined}
           icon={<InboxIcon size={14} color={pathname.startsWith('/inbox') ? paint.ink : paint.mute} />}
           active={pathname.startsWith('/inbox')}
           onPress={() => navigate('/inbox')}
@@ -310,11 +428,11 @@ export function SurfaceNavSection({
           testId="nav-ws-mail"
         />
         <WorkspaceNavItem
-          label="Threads"
+          label="Sessions"
           badge={threadsCount > 0 ? String(threadsCount) : undefined}
           icon={<MessagesSquare size={14} color={paint.mute} />}
           active={false}
-          onPress={() => navigate('/threads')}
+          onPress={() => navigate('/sessions')}
           testId="nav-ws-threads"
         />
       </YStack>

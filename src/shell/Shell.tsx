@@ -44,11 +44,11 @@ export type ShellProps = {
 
 const VIEW_SHORTCUT_PATHS: Record<string, string> = {
   'view-1': '/home',
-  'view-2': '/chat',
-  'view-3': '/inbox',
-  'view-4': '/threads',
-  'view-5': '/issues',
-  'view-6': '/office',
+  'view-2': '/inbox',
+  'view-3': '/activity',
+  'view-4': '/briefing',
+  'view-5': '/schedule',
+  'view-6': '/chat',
 }
 
 export const Shell = ({ children }: ShellProps) => {

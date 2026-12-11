@@ -12,6 +12,10 @@ export function titleFor(pathname: string): string {
     return 'Home — Hanzo Team'
   }
   if (clean === '/inbox' || clean.startsWith('/inbox/')) return 'Inbox — Hanzo Team'
+  if (clean === '/activity' || clean.startsWith('/activity/')) return 'Activity — Hanzo Team'
+  if (clean === '/briefing' || clean.startsWith('/briefing/')) return 'Briefing — Hanzo Team'
+  if (clean === '/schedule' || clean.startsWith('/schedule/')) return 'Schedule — Hanzo Team'
+  if (clean === '/sessions' || clean.startsWith('/sessions/')) return 'Sessions — Hanzo Team'
   if (clean === '/mail' || clean.startsWith('/mail/')) return 'Mail — Hanzo Team'
   if (clean === '/chat' || clean.startsWith('/chat/')) return 'Chat — Hanzo Team'
   if (clean === '/threads' || clean.startsWith('/threads/')) return 'Threads — Hanzo Team'

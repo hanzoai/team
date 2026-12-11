@@ -19,6 +19,7 @@ import {
 import { useState } from 'react'
 import { useLocation } from 'react-router'
 
+import { useNeedsYouCount } from '~/inbox/pulseStore.ts'
 import { openSettingsModal } from '~/settings/SettingsModal.tsx'
 import { paint, ring, round } from '~/theme/theme.ts'
 import { selectGuildOrg, useWorkspace } from '~/workspace/store.ts'
@@ -53,7 +54,7 @@ export function HanzoLogoMark({ size = 20 }: { size?: number }) {
   )
 }
 
-const PRIMARY_IDS = ['home', 'spaces', 'mail', 'chat', 'tracker', 'calendar', 'agents'] as const
+const PRIMARY_IDS = ['home', 'inbox', 'activity', 'briefing', 'schedule', 'chat', 'tracker', 'agents'] as const
 const PRIMARY_SURFACES = PRIMARY_IDS.map((id) => SURFACES.find((s) => s.id === id)).filter(
   (s): s is (typeof SURFACES)[number] => Boolean(s),
 )
@@ -61,7 +62,8 @@ const MORE_SURFACES = SURFACES.filter((s) => !(PRIMARY_IDS as readonly string[])
 
 export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
   const { pathname } = useLocation()
-  const { orgs, activeOrgId, inboxUnread } = useWorkspace()
+  const { orgs, activeOrgId } = useWorkspace()
+  const needsYouCount = useNeedsYouCount()
   const [orgOpen, setOrgOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
 
@@ -160,9 +162,32 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
                     aria-current={active ? 'page' : undefined}
                   >
                     <Icon size={17} color={active ? paint.railFgActive : paint.railFg} />
+                    {surface.id === 'inbox' && needsYouCount !== undefined && needsYouCount > 0 ? (
+                      <YStack
+                        position="absolute"
+                        t={2}
+                        r={1}
+                        minW={15}
+                        height={15}
+                        px={3}
+                        rounded={round.pill}
+                        items="center"
+                        justify="center"
+                        style={{ backgroundColor: paint.composerAccent }}
+                        data-testid="rail-inbox-needs-you-badge"
+                      >
+                        <SizableText fontSize={9} fontWeight="700" style={{ color: paint.composerAccentInk }}>
+                          {needsYouCount > 99 ? '99+' : String(needsYouCount)}
+                        </SizableText>
+                      </YStack>
+                    ) : null}
                   </YStack>
                 </TooltipTrigger>
-                <TooltipContent>{surface.label}</TooltipContent>
+                <TooltipContent>
+                  {surface.id === 'inbox' && needsYouCount !== undefined
+                    ? `${surface.label} (${needsYouCount})`
+                    : surface.label}
+                </TooltipContent>
               </Tooltip>
             )
           })}
@@ -187,17 +212,6 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
                 data-testid="rail-surface-more"
               >
                 <MoreHorizontal size={17} color={moreActive ? paint.railFgActive : paint.railFg} />
-                {inboxUnread > 0 ? (
-                  <YStack
-                    position="absolute"
-                    t={6}
-                    r={6}
-                    width={6}
-                    height={6}
-                    rounded={round.pill}
-                    style={{ backgroundColor: paint.speaking }}
-                  />
-                ) : null}
               </YStack>
             </Popover.Trigger>
             <Popover.Content
@@ -234,9 +248,9 @@ export const Rail = ({ onSurface, onShortcuts, account }: RailProps) => {
                           {surface.label}
                         </SizableText>
                       </XStack>
-                      {surface.id === 'inbox' && inboxUnread > 0 ? (
+                      {surface.id === 'inbox' && needsYouCount !== undefined && needsYouCount > 0 ? (
                         <SizableText fontSize={11} fontWeight="600" style={{ color: paint.speaking }}>
-                          {inboxUnread}
+                          {needsYouCount}
                         </SizableText>
                       ) : null}
                     </XStack>
