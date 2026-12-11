@@ -36,6 +36,7 @@ import { useSession } from '~/data/session.tsx'
 import { retryBoard, useBoardView } from '~/handoff/store.ts'
 import { buildHomeSummary } from '~/home/summary.ts'
 import { Quiet, Refused } from '~/inbox/Pending.tsx'
+import { FleetInfraPanel } from '~/inbox/FleetInfraPanel.tsx'
 import { PulseCardView } from '~/inbox/PulseCardView.tsx'
 import { greetingForHour, type PulseCounterState } from '~/inbox/pulse.ts'
 import { usePulseData } from '~/inbox/pulseStore.ts'
@@ -869,6 +870,9 @@ export function HomeWorkspace() {
               </YStack>
             )}
           </YStack>
+
+          {/* 4b. Consolidated Agentic Team & Infrastructure Overview */}
+          <FleetInfraPanel orgName={orgName} />
 
           {/* 5. Active Work Ownership + Lower-Level Workspaces */}
           {ownershipSummary && ownershipSummary.owners.length > 0 ? (
