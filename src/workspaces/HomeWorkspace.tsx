@@ -42,6 +42,7 @@ import { usePulseData } from '~/inbox/pulseStore.ts'
 import { useTeamSettings } from '~/settings/preferences.ts'
 import { openCreateModal } from '~/shell/CreateModal.tsx'
 import { useWorkspaceMods } from '~/shell/modsStore.ts'
+import { getPickerModels } from '~/models/registry.ts'
 import { press, trigger } from '~/shell/press.ts'
 import { delegateExecutableTask } from '~/tasks/executable.ts'
 import { paint, ring, round, state } from '~/theme/theme.ts'
@@ -61,7 +62,7 @@ import {
   type HomeConversation,
 } from './homeChatStore.ts'
 
-const MODELS: readonly ComposerModel[] = ['enso', 'zen6-coder', 'zen6-ultra']
+const MODELS: readonly ComposerModel[] = getPickerModels().map((m) => m.id as ComposerModel)
 
 const LOWER_DESTINATIONS: ReadonlyArray<{ label: string; path: string }> = [
   { label: 'Sessions', path: '/threads' },

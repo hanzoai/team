@@ -115,9 +115,12 @@ export function GeneralPanel() {
             <SegmentedChoice<TeamDefaultModel>
               value={settings.defaultModel}
               options={[
-                { id: 'enso', label: 'enso' },
-                { id: 'zen6-coder', label: 'zen6-coder' },
-                { id: 'zen6-ultra', label: 'zen6-ultra' },
+                { id: 'enso', label: 'Enso' },
+                { id: 'kai', label: 'Kai' },
+                { id: 'zen7', label: 'Zen 7' },
+                { id: 'zen7-coder', label: 'Zen 7 Coder' },
+                { id: 'zen7-cyber', label: 'Zen 7 Cyber' },
+                { id: 'zen6-nano-4b', label: 'Zen 6 Nano 4B' },
               ]}
               onChange={(defaultModel) => {
                 updateSettings({ defaultModel })
@@ -394,9 +397,12 @@ export function ModelsProvidersPanel() {
             <SegmentedChoice<TeamDefaultModel>
               value={settings.defaultModel}
               options={[
-                { id: 'enso', label: 'enso' },
-                { id: 'zen6-coder', label: 'zen6-coder' },
-                { id: 'zen6-ultra', label: 'zen6-ultra' },
+                { id: 'enso', label: 'Enso' },
+                { id: 'kai', label: 'Kai' },
+                { id: 'zen7', label: 'Zen 7' },
+                { id: 'zen7-coder', label: 'Zen 7 Coder' },
+                { id: 'zen7-cyber', label: 'Zen 7 Cyber' },
+                { id: 'zen6-nano-4b', label: 'Zen 6 Nano 4B' },
               ]}
               onChange={(defaultModel) => {
                 updateSettings({ defaultModel })
