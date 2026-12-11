@@ -10,7 +10,7 @@ import { ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import { Archive, Check, CheckCheck, Inbox as InboxIcon } from '@hanzogui/lucide-icons-2'
 import { useNavigate, useSearchParams } from 'react-router'
 
-import { PendingApprovals, usePendingCount } from '~/inbox/Pending.tsx'
+import { PendingApprovals, Refused, usePendingCount } from '~/inbox/Pending.tsx'
 
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press } from '~/shell/press.ts'
@@ -19,6 +19,7 @@ import {
   archiveAttention,
   markAllAttentionRead,
   markAttentionRead,
+  refreshInboxFromBackend,
   useWorkspace,
 } from '~/workspace/store.ts'
 
@@ -30,7 +31,9 @@ const tabOf = (view: string | null): FilterTab => TABS.find((t) => t === view) ?
 
 export function InboxWorkspace() {
   const navigate = useNavigate()
-  const { attention, inboxUnread, roster, hydrating } = useWorkspace()
+  const { attention, inboxUnread, inboxError, roster, hydrating } = useWorkspace()
+  // A refused read has no count: say nothing rather than "0".
+  const count = (n: number) => (inboxError ? '' : ` (${n})`)
   const [searchParams, setSearchParams] = useSearchParams()
   const filter = tabOf(searchParams.get('view'))
   const setFilter = (tab: FilterTab) => {
@@ -71,17 +74,17 @@ export function InboxWorkspace() {
             Inbox
           </SizableText>
           <SizableText fontSize={12} style={{ color: paint.dim }}>
-            {`${inboxUnread} unread`}
+            {inboxError ? '' : `${inboxUnread} unread`}
           </SizableText>
         </XStack>
 
         <XStack items="center" gap={5}>
           {(
             [
-              { id: 'all', label: `All (${attention.length})` },
-              { id: 'mention', label: `Mentions (${mentionItems.length})` },
-              { id: 'dm', label: `Direct (${dmItems.length})` },
-              { id: 'reply', label: `Replies (${replyItems.length})` },
+              { id: 'all', label: `All${count(attention.length)}` },
+              { id: 'mention', label: `Mentions${count(mentionItems.length)}` },
+              { id: 'dm', label: `Direct${count(dmItems.length)}` },
+              { id: 'reply', label: `Replies${count(replyItems.length)}` },
               { id: 'approvals', label: pendingCount === undefined ? 'Approvals' : `Approvals (${pendingCount})` },
             ] as const
           ).map((t) => {
@@ -107,7 +110,7 @@ export function InboxWorkspace() {
             )
           })}
 
-          {inboxUnread > 0 ? (
+          {inboxUnread > 0 && !inboxError ? (
             <XStack
               {...press(() => void markAllAttentionRead(), 'Mark all read')}
               height={25}
@@ -132,6 +135,8 @@ export function InboxWorkspace() {
         <YStack p={24} gap={12} maxW={780}>
           {filter === 'approvals' ? (
             <PendingApprovals testId="inbox-approvals" />
+          ) : inboxError ? (
+            <Refused testId="inbox-error" what="Couldn't load the inbox" why={inboxError} onRetry={() => void refreshInboxFromBackend()} />
           ) : hydrating && visible.length === 0 ? (
             <YStack p={20} rounded={14} borderWidth={1} style={{ backgroundColor: paint.card, borderColor: paint.border }}>
               <SizableText fontSize={13} style={{ color: paint.dim }}>

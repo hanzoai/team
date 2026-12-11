@@ -95,6 +95,7 @@ export function UnifiedSidebar({
     attention,
     spaces,
     inboxUnread,
+    inboxError,
     hydrating,
   } = useWorkspace()
 
@@ -376,6 +377,7 @@ export function UnifiedSidebar({
             attention={attention}
             spaces={spaces}
             inboxUnread={inboxUnread}
+            inboxError={inboxError}
             threadsCount={threadsCount}
             voiceConnected={voiceStatus === 'connected'}
             homeFilter={homeFilter}

@@ -1,14 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { DEV_UUID, GENERAL_CH_ID, HUMAN_UUID, SPACE_UUID, setupContractHarness, type PlaneDoc } from './harness.ts'
 
 test('all workspaces boot cleanly with real backend calls and zero hardcoded mocks', async ({ page }) => {
   const h = await setupContractHarness(page)
 
-  // Visit Home, Office, Chat, Inbox, Spaces, Threads
+  // Visit Home, Office, Chat, Threads, Inbox, Spaces
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
   await expect(page.getByTestId('home-v88-workspace')).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByTestId('sidebar-channel-general')).toBeVisible({ timeout: 15_000 })
+  // Home's sidebar is its chronological feed; the channels are rows in it.
+  await expect(page.getByTestId('sidebar-workspaces').getByRole('button', { name: 'general', exact: true })).toBeVisible({ timeout: 15_000 })
 
   const homeText = await page.locator('body').innerText()
   expect(homeText).not.toContain('Your organization · 24 agents')
@@ -27,23 +28,27 @@ test('all workspaces boot cleanly with real backend calls and zero hardcoded moc
   expect(paths.has('GET /v1/agents')).toBe(true)
   expect(paths.has('GET /v1/bot/members')).toBe(true)
 
-  // Navigate every core workspace cleanly via client-side sidebar
+  // Navigate every core workspace client-side, through the rail and each surface's sidebar
+  await page.getByTestId('rail-surface-more').click()
+  await page.getByTestId('rail-surface-calls').click()
   await page.getByTestId('nav-ws-office').click()
   await expect(page.getByTestId('office-roam-workspace')).toBeVisible()
 
+  await page.getByTestId('rail-surface-chat').click()
   await page.getByTestId('sidebar-channel-general').click()
   await expect(page.getByTestId('engineering-main-stage')).toBeVisible()
   await expect(page.getByText('Production build is green')).toBeVisible()
 
-  await page.getByTestId('nav-ws-inbox').click()
-  await expect(page.getByTestId('inbox-workspace')).toBeVisible()
-
-  await page.getByTestId('nav-ws-spaces').click()
-  await expect(page.getByTestId('spaces-workspace')).toBeVisible()
-  await expect(page.getByText('Architecture Spec').first()).toBeVisible()
-
   await page.getByTestId('nav-ws-threads').click()
   await expect(page.getByTestId('followed-threads-workspace')).toBeVisible()
+
+  await page.getByTestId('rail-surface-more').click()
+  await page.getByTestId('rail-surface-inbox').click()
+  await expect(page.getByTestId('inbox-workspace')).toBeVisible()
+
+  await page.getByTestId('rail-surface-spaces').click()
+  await expect(page.getByTestId('spaces-workspace')).toBeVisible()
+  await expect(page.getByText('Architecture Spec').first()).toBeVisible()
 
   expect(h.pageErrors).toEqual([])
   expect(h.consoleErrors).toEqual([])
@@ -166,7 +171,7 @@ test('mobile viewport (390x844) /office collapses right elevator pane so main st
   await ctx.close()
 })
 
-test('unauthenticated /login on a dark device renders Zen near-black (#090909) with zero seeded demo data', async ({ browser }) => {
+test('unauthenticated /login on a dark device renders Zen near-black (#0e0e0e) with zero seeded demo data', async ({ browser }) => {
   // The page follows the device now; this contract is the dark one.
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
   const page = await ctx.newPage()
@@ -182,11 +187,13 @@ test('unauthenticated /login on a dark device renders Zen near-black (#090909) w
   const groundVar = await page.evaluate(() =>
     getComputedStyle(document.documentElement).getPropertyValue('--team-ground').trim(),
   )
-  expect(groundVar).toBe('#090909')
+  expect(groundVar).toBe('#0e0e0e')
   await ctx.close()
 })
 
 test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issues, and executable Bot runId collaboration', async ({ page }) => {
+  // The theme follows the device (#75); Zen and Clay are the dark presets, so this contract is the dark one.
+  await page.emulateMedia({ colorScheme: 'dark' })
   const h = await setupContractHarness(page)
 
   // 1. Tracker /issues never falls back to seeded TEAM-101..106 demo issues
@@ -200,7 +207,7 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   // The shared harness refuses optional cookies whenever the notice opens; this
   // covers a notice already up before the first press.
   if (await cookieClose.isVisible().catch(() => false)) await cookieClose.click()
-  await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
+  await page.getByRole('button', { name: 'Settings (⌘,)' }).click()
   await expect(page.getByTestId('hanzo-settings-modal')).toBeVisible()
   await page.getByTestId('settings-nav-appearance').click()
   await page.getByTestId('theme-card-clay').click()
@@ -220,7 +227,7 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   expect(persistedTheme).toBe('clay')
 
   // Switch back to Zen Dark
-  await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
+  await page.getByRole('button', { name: 'Settings (⌘,)' }).click()
   await page.getByTestId('settings-nav-appearance').click()
   await page.getByTestId('theme-card-zen').click()
   await expect
@@ -399,37 +406,34 @@ const boardByClass: Record<string, PlaneDoc[]> = {
 
 const boardDocs = Object.values(boardByClass).flat()
 
-test('live /home shows the decisions waiting, open work by owner name, and recent changes that open their record', async ({ page }) => {
+/**
+ * /home is the AI composer with a chronological feed in its sidebar (v1.2.1,
+ * v1.2.3). The decisions queue lives on /inbox?view=approvals; recent changes
+ * are the feed's rows. Home is ready once the feed shows the inbox's mention.
+ */
+const homeReady = (page: Page) =>
+  expect(
+    page.getByTestId('sidebar-workspaces').getByRole('button', { name: /^Production build is green/ }),
+  ).toBeVisible({ timeout: 15_000 })
+
+test('the decisions waiting are on the Approvals view, by title, and say nothing else', async ({ page }) => {
   const h = await setupContractHarness(page, { docs: boardDocs })
+  await page.goto('/inbox?view=approvals', { waitUntil: 'domcontentloaded' })
+  const stage = page.getByTestId('inbox-workspace')
+  await expect(stage).toContainText('Ship the release notes', { timeout: 15_000 })
+  await expect(stage).not.toContainText('Fix the login redirect')
+  await expect(page.getByRole('button', { name: 'Approvals (1)', exact: true })).toBeVisible()
+
+  // A recent change in Home's feed opens the record it names.
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
-
-  const decisions = page.getByTestId('home-decisions')
-  await expect(decisions).toContainText('Ship the release notes', { timeout: 15_000 })
-
-  const owners = page.getByTestId('home-owners')
-  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('Ada Lovelace')
-  await expect(owners.getByTestId(`home-owner-${ADA_PERSON}`)).toContainText('2 open')
-  await expect(owners.getByTestId(`home-owner-${GRACE_PERSON}`)).toContainText('Grace Hopper')
-  await expect(owners).not.toContainText('Lovelace,Ada')
-
-  await page.getByTestId('home-attention-inbox-1').click()
+  await homeReady(page)
+  await page.getByTestId('sidebar-workspaces').getByRole('button', { name: /^Production build is green/ }).click()
   await expect(page).toHaveURL(new RegExp(`/chat/${GENERAL_CH_ID}`))
-  await expect(page.getByText('Production build is green')).toBeVisible()
+  await expect(page.getByTestId('engineering-main-stage').getByText('Production build is green')).toBeVisible()
   expect(h.pageErrors).toEqual([])
 })
 
-test('loading /home reads each workspace endpoint once', async ({ page }) => {
-  const h = await setupContractHarness(page)
-  await page.goto('/home', { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
-  // Let a late second hydration (the old account-keyed one) have its chance to fire.
-  await page.waitForTimeout(1_500)
-  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs', '/v1/agents', '/v1/bot/members', '/v1/meet/health', '/v1/meet/session']) {
-    expect(h.requests.filter((r) => r.method === 'GET' && r.path === path).length, path).toBe(1)
-  }
-})
-
-test('/home says the board is loading, then what it could not read — never "0 waiting" or "[object Object]"', async ({ page }) => {
+test('Approvals says the board is loading, then what it could not read and why — never "0 waiting" or "[object Object]"', async ({ page }) => {
   let release = () => {}
   const hold = new Promise<void>((r) => (release = r))
   const h = await setupContractHarness(page, {
@@ -438,39 +442,56 @@ test('/home says the board is loading, then what it could not read — never "0 
       issues: { hold, error: { code: 'platform:status:Forbidden', message: 'not a member of this project' } },
     },
   })
-  await page.goto('/home', { waitUntil: 'domcontentloaded' })
-
-  const decisions = page.getByTestId('home-decisions')
-  await expect(decisions).toContainText('Loading the board', { timeout: 15_000 })
-  await expect(decisions).not.toContainText('No handoffs are waiting')
-  await expect(page.getByTestId('home-owners')).toContainText('Loading the board')
+  await page.goto('/inbox?view=approvals', { waitUntil: 'domcontentloaded' })
+  const stage = page.getByTestId('inbox-workspace')
+  await expect(stage).toContainText('Loading the board', { timeout: 15_000 })
+  await expect(stage).not.toContainText('No handoffs are waiting')
 
   release()
-  await expect(page.getByTestId('home-decisions-error')).toContainText(
-    "Couldn't read the board",
-  )
-  await expect(page.getByTestId('home-decisions-error')).toContainText('not a member of this project (platform:status:Forbidden)')
-  await expect(page.getByTestId('home-owners-error')).toContainText('not a member of this project')
+  const refused = page.getByTestId('inbox-approvals-error')
+  await expect(refused).toContainText("Couldn't read the board")
+  await expect(refused).toContainText('not a member of this project (platform:status:Forbidden)')
   await expect(page.locator('body')).not.toContainText('[object Object]')
-  await expect(decisions).not.toContainText('No handoffs are waiting')
+  await expect(stage).not.toContainText('No handoffs are waiting')
   expect(h.pageErrors).toEqual([])
 })
 
-test('/home says recent changes could not be loaded when the inbox fails, and leaves Unread blank', async ({ page }) => {
+test('loading /home reads each workspace endpoint once', async ({ page }) => {
+  const h = await setupContractHarness(page)
+  await page.goto('/home', { waitUntil: 'domcontentloaded' })
+  await homeReady(page)
+  // Let a late second hydration (the old account-keyed one) have its chance to fire.
+  await page.waitForTimeout(1_500)
+  for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs', '/v1/agents', '/v1/bot/members', '/v1/meet/health', '/v1/meet/session']) {
+    expect(h.requests.filter((r) => r.method === 'GET' && r.path === path).length, path).toBe(1)
+  }
+})
+
+test('when the inbox read fails, Home and Inbox say so — never "No activity yet", "Inbox is clear" or "0 unread"', async ({ page }) => {
   const h = await setupContractHarness(page, { faults: { inboxFails: true } })
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('home-recent-error')).toContainText("Couldn't load recent changes", { timeout: 15_000 })
-  await expect(page.getByTestId('home-recent-error')).toContainText('Try again')
-  await expect(page.locator('body')).not.toContainText('All caught up')
-  const unread = page.getByRole('button', { name: /Unread inbox$/ })
-  await expect(unread).not.toContainText('0')
+  const feed = page.getByTestId('sidebar-workspaces')
+  await expect(feed.getByRole('button', { name: 'general', exact: true })).toBeVisible({ timeout: 15_000 })
+  const recent = page.getByTestId('home-recent-error')
+  await expect(recent).toContainText("Couldn't load recent changes")
+  await expect(recent.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(feed).not.toContainText('No activity yet')
+
+  await page.goto('/inbox', { waitUntil: 'domcontentloaded' })
+  const refused = page.getByTestId('inbox-error')
+  await expect(refused).toContainText("Couldn't load the inbox", { timeout: 15_000 })
+  await expect(refused.getByRole('button', { name: 'Try again' })).toBeVisible()
+  const stage = page.getByTestId('inbox-workspace')
+  await expect(stage).not.toContainText('Inbox is clear')
+  await expect(stage).not.toContainText('0 unread')
+  await expect(stage).not.toContainText('All (0)')
   expect(h.pageErrors).toEqual([])
 })
 
 test('/home reads the board through one subscription', async ({ page }) => {
   const h = await setupContractHarness(page, { docs: boardDocs })
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  await homeReady(page)
   await page.waitForTimeout(1_500)
   // origin/main (5ae3a8b) reads issues 4 times on this load; Home must add no subscription of its own.
   expect(h.findAlls.filter((c) => c === 'tracker:class:Issue').length).toBeLessThanOrEqual(4)
@@ -479,18 +500,18 @@ test('/home reads the board through one subscription', async ({ page }) => {
 test('/home reads everything again as the transactor account when it differs from the first label', async ({ page }) => {
   const h = await setupContractHarness(page, { faults: { planeAccount: DEV_UUID } })
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-testid^="home-attention-"]').first()).toBeVisible({ timeout: 15_000 })
+  await homeReady(page)
   for (const path of ['/v1/team/members', '/v1/team/channels', '/v1/team/inbox', '/v1/team/docs']) {
     await expect.poll(() => h.requests.filter((r) => r.method === 'GET' && r.path === path).length, { message: path }).toBe(2)
   }
 })
 
-test('/home with no space at all says there is nothing waiting, not "Loading the board" forever', async ({ page }) => {
+test('with no space at all, Approvals says nothing is waiting, not "Loading the board" forever', async ({ page }) => {
   const h = await setupContractHarness(page, { faults: { noSpaces: true } })
-  await page.goto('/home', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('home-decisions')).toContainText('No handoffs are waiting', { timeout: 15_000 })
-  await expect(page.getByTestId('home-owners')).toContainText('No open issues')
-  await expect(page.locator('body')).not.toContainText('Loading the board')
+  await page.goto('/inbox?view=approvals', { waitUntil: 'domcontentloaded' })
+  const stage = page.getByTestId('inbox-workspace')
+  await expect(stage).toContainText('No handoffs are waiting on an approval.', { timeout: 15_000 })
+  await expect(stage).not.toContainText('Loading the board')
   expect(h.pageErrors).toEqual([])
 })
 
