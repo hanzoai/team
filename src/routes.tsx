@@ -34,7 +34,9 @@ import { press } from '~/shell/press.ts'
 import { Shell } from '~/shell'
 import { paint, round } from '~/theme/theme.ts'
 import { AllProjectsScreen } from '~/tracker/ProjectsWorkspace'
+import { ActivityWorkspace } from '~/workspaces/ActivityWorkspace.tsx'
 import { AgentsWorkspace } from '~/workspaces/AgentsWorkspace.tsx'
+import { BriefingWorkspace } from '~/workspaces/BriefingWorkspace.tsx'
 import { CalendarWorkspace } from '~/workspaces/CalendarWorkspace.tsx'
 import { CallsWorkspace } from '~/workspaces/CallsWorkspace.tsx'
 import { CanvasWorkspace } from '~/workspaces/CanvasWorkspace.tsx'
@@ -44,6 +46,7 @@ import { InboxWorkspace } from '~/workspaces/InboxWorkspace.tsx'
 import { MailWorkspace } from '~/workspaces/MailWorkspace.tsx'
 import { MemoryWorkspace } from '~/workspaces/MemoryWorkspace.tsx'
 import { OfficeWorkspace } from '~/workspaces/OfficeWorkspace.tsx'
+import { ScheduleWorkspace } from '~/workspaces/ScheduleWorkspace.tsx'
 import { SpacesWorkspace } from '~/workspaces/SpacesWorkspace.tsx'
 import { StudioWorkspace } from '~/workspaces/StudioWorkspace.tsx'
 import { ThreadsWorkspace } from '~/workspaces/ThreadsWorkspace.tsx'
@@ -106,12 +109,13 @@ const SettingsDeepLink = ({ defaultTab = 'general' }: { defaultTab?: CanonicalSe
 
 const QUICK_DESTINATIONS: ReadonlyArray<readonly [string, string]> = [
   ['Home', '/home'],
+  ['Inbox', '/inbox'],
+  ['Activity', '/activity'],
+  ['Briefing', '/briefing'],
+  ['Schedule', '/schedule'],
   ['Chat', '/chat'],
   ['Tasks', '/issues'],
-  ['Docs', '/spaces'],
   ['Agents', '/agents'],
-  ['Calendar', '/calendar'],
-  ['Mail', '/mail'],
   ['Settings', '/settings'],
 ]
 
@@ -225,10 +229,14 @@ export const routes: RouteObject[] = [
   { path: '/auth/callback', element: <Landing /> },
   { path: '/auth/callback/*', element: <Landing /> },
 
-  // Hanzo v8.8 Core Workspaces
+  // Hanzo v8.8 Core Workspaces + Pulse IA (hanzo-inc/app#650)
   { path: '/home', element: stage(<HomeWorkspace />) },
   { path: '/overview', element: <Navigate to="/home" replace /> },
   { path: '/inbox', element: stage(<InboxWorkspace />) },
+  { path: '/activity', element: stage(<ActivityWorkspace />) },
+  { path: '/briefing', element: stage(<BriefingWorkspace />) },
+  { path: '/schedule', element: stage(<ScheduleWorkspace />) },
+  { path: '/sessions', element: stage(<ThreadsWorkspace />) },
   { path: '/mail', element: stage(<MailWorkspace />) },
   { path: '/threads', element: stage(<ThreadsWorkspace />) },
   { path: '/office', element: stage(<OfficeWorkspace />) },

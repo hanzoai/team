@@ -382,8 +382,12 @@ export function UnifiedSidebar({
             navigate={navigate}
           />
 
-          {/* 3. CHANNELS, VOICE & DIRECT MESSAGES (hidden on minimal Home shell) */}
-          {surfaceId !== 'home' ? (
+          {/* 3. CHANNELS, VOICE & DIRECT MESSAGES (hidden on minimal Pulse views) */}
+          {surfaceId !== 'home' &&
+          surfaceId !== 'inbox' &&
+          surfaceId !== 'activity' &&
+          surfaceId !== 'briefing' &&
+          surfaceId !== 'schedule' ? (
             <>
               <YStack gap={2}>
             <SectionHead

@@ -10,11 +10,14 @@ import { DESKTOP_INSET, isDesktopApp, isMacDesktop } from '~/data/desktop.ts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Input, Popover, Separator, Text, XStack, YStack } from '@hanzo/gui'
 import {
+  Activity,
   ArrowRight,
+  BookOpen,
   Bot,
   Briefcase,
   Building2,
   Calendar,
+  CalendarClock,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -68,6 +71,9 @@ function tabIconFor(kind: TabIconKind, active: boolean) {
   switch (kind) {
     case 'home': return <HomeIcon size={13} color={color} />
     case 'inbox': return <InboxIcon size={13} color={color} />
+    case 'activity': return <Activity size={13} color={color} />
+    case 'briefing': return <BookOpen size={13} color={color} />
+    case 'schedule': return <CalendarClock size={13} color={color} />
     case 'mail': return <Mail size={13} color={color} />
     case 'chat': return <MessageSquare size={13} color={color} />
     case 'tasks': return <SquareCheck size={13} color={color} />
@@ -113,8 +119,11 @@ export type BusinessHeaderProps = {
 }
 
 const OMNIBOX_WORKSPACES = [
-  { id: 'ws-home', kind: 'surface' as const, label: 'Home — Workspace Briefing', desc: 'Overview, inbox notifications & quick dispatch', path: '/home' },
-  { id: 'ws-inbox', kind: 'surface' as const, label: 'Inbox — Mentions & Approvals', desc: 'Mentions, direct messages & pending approvals', path: '/inbox' },
+  { id: 'ws-home', kind: 'surface' as const, label: 'Home — Pulse Dashboard', desc: 'Synthesized counters, prioritized inbox & Ask or delegate prompt', path: '/home' },
+  { id: 'ws-inbox', kind: 'surface' as const, label: 'Inbox — What needs me?', desc: 'Needs you, Held & Answered decisions, to-dos & reads', path: '/inbox' },
+  { id: 'ws-activity', kind: 'surface' as const, label: 'Activity — What is happening?', desc: 'Live agent runs, tasks, handoffs & workspace events', path: '/activity' },
+  { id: 'ws-briefing', kind: 'surface' as const, label: 'Briefing — What should I know?', desc: 'Decisions, blockers, recent docs & AI summaries', path: '/briefing' },
+  { id: 'ws-schedule', kind: 'surface' as const, label: 'Schedule — What is coming?', desc: 'Unified human meetings, agent routines & due tasks', path: '/schedule' },
   { id: 'ws-mail', kind: 'surface' as const, label: 'Mail — Multi-Account Email Triage', desc: 'Focus / Signal / Noise inbox with keyboard triage', path: '/mail' },
   { id: 'ws-threads', kind: 'surface' as const, label: 'Threads — Followed Discussions', desc: 'Active channel discussions & replies', path: '/threads' },
   { id: 'ws-calls', kind: 'surface' as const, label: 'Calls — Recordings & Transcripts', desc: 'Recorded calls, speaker transcripts & AI summaries', path: '/calls' },

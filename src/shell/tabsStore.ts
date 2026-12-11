@@ -9,6 +9,9 @@ import { useSyncExternalStore } from 'react'
 export type TabIconKind =
   | 'home'
   | 'inbox'
+  | 'activity'
+  | 'briefing'
+  | 'schedule'
   | 'mail'
   | 'chat'
   | 'tasks'
@@ -56,6 +59,10 @@ export function describeRouteTab(pathname: string): { title: string; icon: TabIc
   const p = pathname || '/home'
   if (p === '/' || p === '/home' || p.startsWith('/home/')) return { title: 'Home', icon: 'home' }
   if (p.startsWith('/inbox')) return { title: 'Inbox', icon: 'inbox' }
+  if (p.startsWith('/activity')) return { title: 'Activity', icon: 'activity' }
+  if (p.startsWith('/briefing')) return { title: 'Briefing', icon: 'briefing' }
+  if (p.startsWith('/schedule')) return { title: 'Schedule', icon: 'schedule' }
+  if (p.startsWith('/sessions')) return { title: 'Sessions', icon: 'chat' }
   if (p.startsWith('/mail')) return { title: 'Mail', icon: 'mail' }
   if (p.startsWith('/chat') || p.startsWith('/threads')) return { title: p.startsWith('/threads') ? 'Threads' : 'Chat', icon: 'chat' }
   if (p.startsWith('/issues') || p.startsWith('/mine') || p.startsWith('/projects') || p.startsWith('/files')) {
