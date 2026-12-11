@@ -184,11 +184,12 @@ test('UX 071: every inbox and home activity row opens the record it is about', a
     }
   }
 
-  // /home: the same rows open the same records.
+  // /home: the same rows, in the sidebar's chronological feed, open the same records.
   await page.goto('/home', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('home-attention-inbox-mention')).toBeVisible({ timeout: 15_000 })
+  const row = page.getByTestId('sidebar-workspaces').getByRole('button', { name: /^Production build is green/ })
+  await expect(row).toBeVisible({ timeout: 15_000 })
   const nav = page.waitForURL(new RegExp(`/chat/${GENERAL_CH_ID}\\?msg=${THREAD_PARENT_ID}$`))
-  await page.getByTestId('home-attention-inbox-mention').click()
+  await row.click()
   await nav
   await expect(page.getByTestId(`message-row-${THREAD_PARENT_ID}`)).toHaveAttribute('data-focused', 'true')
   expect(h.pageErrors).toEqual([])

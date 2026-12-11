@@ -173,7 +173,7 @@ const createInitialSnapshot = (): WorkspaceSnapshot => {
     loadingRooms: {},
     loadedRooms: {},
     roomErrors: {},
-    rightPaneMode: prefs.rightPaneDefault === 'open' ? 'closed' : 'closed',
+    rightPaneMode: prefs.rightPaneDefault === 'open' ? 'roster' : 'closed',
     activeThread: null,
     composerModel: prefs.defaultModel,
     appearanceMode: readInitialAppearance(),

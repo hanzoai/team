@@ -39,6 +39,6 @@ test('every shell and composer menu opens from a click and from Enter', async ({
 
   // What the menu holds is reachable: a surface that lives only under More.
   await page.getByTestId('rail-surface-more').click()
-  await page.getByTestId('rail-surface-people').click()
-  await expect(page).toHaveURL(/\/people/)
+  await page.getByTestId('rail-surface-directory').click()
+  await expect(page).toHaveURL(/\/directory$/)
 })

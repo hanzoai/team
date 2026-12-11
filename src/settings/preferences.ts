@@ -144,7 +144,8 @@ export const DEFAULT_TEAM_SETTINGS: HanzoTeamSettings = {
   messageDensity: 'cozy',
   chatWidth: 'comfortable',
   sidebarWidth: 'default',
-  rightPaneDefault: 'open',
+  // v1.2.0: the right pane is on demand, closed until opened (src/shell/measure.ts).
+  rightPaneDefault: 'collapsed',
   appearanceContrast: 100,
   surfaceSolidness: 100,
   uiFont: 'Zen',

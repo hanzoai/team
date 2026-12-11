@@ -29,7 +29,9 @@ import {
   Video,
 } from '@hanzogui/lucide-icons-2'
 
+import { Refused } from '~/inbox/Pending.tsx'
 import { paint } from '~/theme/theme.ts'
+import { refreshInboxFromBackend } from '~/workspace/store.ts'
 import type { AttentionItem, SpaceDeliverable, WorkspaceChannel } from '~/workspace/seed.ts'
 import { selectHomeConversation, useHomeChats } from '~/workspaces/homeChatStore.ts'
 import { useStudioFiles, type StudioFileKind } from '~/workspaces/studioStore.ts'
@@ -94,6 +96,7 @@ export function SurfaceNavSection({
   attention,
   spaces,
   inboxUnread,
+  inboxError = null,
   threadsCount,
   voiceConnected,
   homeFilter = 'all',
@@ -105,6 +108,8 @@ export function SurfaceNavSection({
   attention: readonly AttentionItem[]
   spaces: readonly SpaceDeliverable[]
   inboxUnread: number
+  /** Why the inbox could not be read; its mentions are then missing from the feed, and it says so. */
+  inboxError?: string | null
   threadsCount: number
   voiceConnected: boolean
   homeFilter?: 'all' | 'unread' | 'ai'
@@ -220,6 +225,9 @@ export function SurfaceNavSection({
 
     return (
       <YStack gap={12} data-testid="sidebar-workspaces">
+        {inboxError ? (
+          <Refused testId="home-recent-error" what="Couldn't load recent changes" why={inboxError} onRetry={() => void refreshInboxFromBackend()} />
+        ) : null}
         {grouped.map(({ bucket, items }) => (
           <YStack key={bucket} gap={2}>
             <SectionHead label={bucket} />
@@ -240,7 +248,7 @@ export function SurfaceNavSection({
           </YStack>
         ))}
 
-        {grouped.length === 0 ? (
+        {grouped.length === 0 && !inboxError ? (
           <YStack px={10} py={24} gap={6}>
             <SizableText fontSize={12.5} fontWeight="600" style={{ color: paint.ink }}>
               {homeFilter === 'all' ? 'No activity yet' : `No ${homeFilter} items`}
