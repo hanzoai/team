@@ -37,7 +37,7 @@ export type TeamCodeFont = 'Zen Mono' | 'JetBrains Mono' | 'System Mono'
 export type TeamDockIconMode = 'branded' | 'minimal'
 export type TeamEnterToSend = 'enter' | 'mod-enter'
 export type TeamEffortDisplay = 'word' | 'bars'
-export type TeamDefaultModel = 'enso' | 'zen6-coder' | 'zen6-ultra'
+export type TeamDefaultModel = 'enso' | 'kai' | 'zen7' | 'zen7-coder' | 'zen7-cyber' | 'zen6-nano-4b'
 export type TeamKoeVoice = 'koe-nova' | 'koe-alloy' | 'koe-echo'
 export type TeamNoiseSuppression = 'krisp-ai' | 'standard' | 'off'
 
@@ -254,7 +254,11 @@ export function parseTeamSettings(raw: unknown): HanzoTeamSettings {
     defaultLaunchView: pickOne(o.defaultLaunchView, ['channels', 'home', 'messages', 'tasks', 'office'], d.defaultLaunchView),
     startupBehavior: pickOne(o.startupBehavior, ['restore', 'launch-view', 'minimized'], d.startupBehavior),
     desktopNotifications: pickBool(o.desktopNotifications, d.desktopNotifications),
-    defaultModel: pickOne(o.defaultModel, ['enso', 'zen6-coder', 'zen6-ultra'], d.defaultModel),
+    defaultModel: pickOne(
+      o.defaultModel,
+      ['enso', 'kai', 'zen7', 'zen7-coder', 'zen7-cyber', 'zen6-nano-4b'],
+      d.defaultModel,
+    ),
 
     themePreset: pickOne(o.themePreset, ['zen', 'clay', 'zen-light'], d.themePreset),
     colorMode: pickOne(o.colorMode, ['dark', 'light', 'system'], d.colorMode),

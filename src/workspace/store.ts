@@ -66,7 +66,21 @@ export { formatClock, mapChannelsToWorkspace, mapDtoToMessage, mapMembersToRoste
 
 export type AppearanceMode = 'zen' | 'clay' | 'light'
 export type RightPaneMode = 'roster' | 'thread' | 'split' | 'closed'
-export type ComposerModel = 'enso' | 'enso-auto' | 'zen6-coder' | 'zen6-ultra'
+export type ComposerModel =
+  | 'enso'
+  | 'enso-auto'
+  | 'kai'
+  | 'zen7'
+  | 'zen7-coder'
+  | 'zen7-cyber'
+  | 'zen6-nano-2b'
+  | 'zen6-nano-4b'
+  | 'zen6-nano-9b'
+  | 'zen6'
+  | 'zen6-max'
+  | 'zen6-coder'
+  | 'zen6-flash'
+  | 'zen6-ultra'
 
 export interface ActiveThreadRef {
   roomId: string
@@ -635,7 +649,14 @@ export function setRightPaneDefaultOpen(open: boolean): void {
 }
 
 export function setComposerModel(model: ComposerModel): void {
-  if (model === 'enso' || model === 'zen6-coder' || model === 'zen6-ultra') {
+  if (
+    model === 'enso' ||
+    model === 'kai' ||
+    model === 'zen7' ||
+    model === 'zen7-coder' ||
+    model === 'zen7-cyber' ||
+    model === 'zen6-nano-4b'
+  ) {
     writeTeamSettings({ defaultModel: model })
   }
   emit({ ...state, composerModel: model })

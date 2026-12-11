@@ -19,6 +19,7 @@ import {
 } from '@hanzogui/lucide-icons-2'
 import { useState, type ReactNode } from 'react'
 
+import { getPickerModels } from '~/models/registry.ts'
 import { MemberPortrait } from '~/shell/UnifiedSidebar.tsx'
 import { press, trigger } from '~/shell/press.ts'
 import { chatMaxWidthCssFor, useTeamSettings } from '~/settings/preferences.ts'
@@ -40,11 +41,11 @@ const SLASH_COMMANDS = [
   { cmd: '/summon', desc: 'Summon specialist agent (@vi, @dev, @sci, @cyber)' },
 ] as const
 
-const MODELS: readonly { id: ComposerModel; label: string; desc: string }[] = [
-  { id: 'enso', label: 'enso', desc: 'Default specialist router' },
-  { id: 'zen6-coder', label: 'zen6-coder', desc: 'Systems, Rust/TS & diffs' },
-  { id: 'zen6-ultra', label: 'zen6-ultra', desc: 'Deep architecture & research' },
-]
+const MODELS: readonly { id: ComposerModel; label: string; desc: string }[] = getPickerModels().map((m) => ({
+  id: m.id as ComposerModel,
+  label: m.label,
+  desc: m.desc,
+}))
 
 export function PowerComposer({
   roomId,
