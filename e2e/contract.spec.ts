@@ -166,7 +166,7 @@ test('mobile viewport (390x844) /office collapses right elevator pane so main st
   await ctx.close()
 })
 
-test('unauthenticated /login on a dark device renders Zen near-black (#090909) with zero seeded demo data', async ({ browser }) => {
+test('unauthenticated /login on a dark device renders Zen near-black (#0e0e0e) with zero seeded demo data', async ({ browser }) => {
   // The page follows the device now; this contract is the dark one.
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
   const page = await ctx.newPage()
@@ -182,7 +182,7 @@ test('unauthenticated /login on a dark device renders Zen near-black (#090909) w
   const groundVar = await page.evaluate(() =>
     getComputedStyle(document.documentElement).getPropertyValue('--team-ground').trim(),
   )
-  expect(groundVar).toBe('#090909')
+  expect(groundVar).toBe('#0e0e0e')
   await ctx.close()
 })
 
@@ -200,7 +200,7 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   // The shared harness refuses optional cookies whenever the notice opens; this
   // covers a notice already up before the first press.
   if (await cookieClose.isVisible().catch(() => false)) await cookieClose.click()
-  await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
+  await page.getByRole('button', { name: 'Settings (⌘,)' }).click()
   await expect(page.getByTestId('hanzo-settings-modal')).toBeVisible()
   await page.getByTestId('settings-nav-appearance').click()
   await page.getByTestId('theme-card-clay').click()
@@ -220,7 +220,7 @@ test('Zen Dark theme persistence, honest Bridges status, zero TEAM-101 demo issu
   expect(persistedTheme).toBe('clay')
 
   // Switch back to Zen Dark
-  await page.getByRole('button', { name: 'Settings (Ctrl+,)' }).click()
+  await page.getByRole('button', { name: 'Settings (⌘,)' }).click()
   await page.getByTestId('settings-nav-appearance').click()
   await page.getByTestId('theme-card-zen').click()
   await expect

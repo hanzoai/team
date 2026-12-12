@@ -71,7 +71,7 @@ test('channel switching navigates between #general and #engineering and updates 
   await expect(page.getByTestId('sidebar-channel-general')).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('sidebar-channel-engineering')).toBeVisible({ timeout: 15_000 })
 
-  await expect(page.getByText('# general')).toBeVisible()
+  await expect(page.getByTestId('engineering-main-stage').getByText('# general')).toBeVisible()
   await expect(page.getByText('Company-wide announcements').first()).toBeVisible()
   await expect(page.getByText('Build check complete on Node 22; open thread for peer audit details.')).toBeVisible()
   await expect(page.getByText('Engineering channel active')).toHaveCount(0)
