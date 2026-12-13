@@ -24,7 +24,7 @@ import {
 import { useRef, useState, type ReactNode } from 'react'
 
 import { useHanzoPreferences } from '~/settings/preferences.ts'
-import { HanzoLogoMark } from '~/shell/Rail.tsx'
+import { HanzoLogoMark } from '~/shell/HanzoLogoMark.tsx'
 import { paint } from '~/theme/theme.ts'
 
 import {
@@ -75,7 +75,7 @@ const Said = ({ ink, grey }: { ink: string; grey?: string }) => (
  * the frame so the workspace sidebar (`Home`, `Last hour`, user avatar) and top tab bar are
  * never clipped or overlapped at any viewport width (mobile · duo · laptop · desktop).
  */
-const Picture = ({ shot, inset = false }: { shot: Shot; inset?: boolean }) => (
+const Picture = ({ shot, inset = false, eager = false }: { shot: Shot; inset?: boolean; eager?: boolean }) => (
   <div
     data-slot="landing-picture"
     style={{
@@ -124,7 +124,9 @@ const Picture = ({ shot, inset = false }: { shot: Shot; inset?: boolean }) => (
           data-shot={theme}
           src={shotSrc(shot, theme)}
           alt={shot.alt}
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={eager ? 'high' : undefined}
           style={{
             position: 'absolute',
             inset: 0,
@@ -233,7 +235,7 @@ export function TeamLanding() {
               </div>
             </Pane>
             <Pane media>
-              <Picture shot={SHOTS.home} />
+              <Picture shot={SHOTS.home} eager />
             </Pane>
           </Course>
 
