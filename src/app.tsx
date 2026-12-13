@@ -1,15 +1,10 @@
-import { useEffect } from 'react'
-import { BrowserRouter, useLocation, useRoutes } from 'react-router'
+import { lazy, Suspense, useEffect } from 'react'
 import { Hanzo, Toaster, TooltipProvider } from '@hanzo/ui'
 import { Consent } from '@hanzo/ui/consent'
 import { iam } from '~/data/iam.ts'
 import { Session } from '~/data/session.tsx'
 import { Space } from '~/data/space.tsx'
-import { routes } from '~/routes'
-import { AuthGate } from '~/login/Login.tsx'
-import { Serve } from '~/serve.tsx'
-import { titleFor } from '~/title.ts'
-import { WorkspaceBridge } from '~/workspace/WorkspaceBridge.tsx'
+import { AuthGate, Waiting } from '~/login/Login.tsx'
 import {
   applyTeamSettingsToDocument,
   readTeamSettings,
@@ -18,13 +13,7 @@ import {
   useHanzoPreferences,
 } from '~/settings/preferences.ts'
 
-const Routed = () => {
-  const { pathname } = useLocation()
-  useEffect(() => {
-    document.title = titleFor(pathname)
-  }, [pathname])
-  return useRoutes(routes)
-}
+const WorkspaceApp = lazy(() => import('~/WorkspaceApp.tsx'))
 
 /** How long a hint waits before it appears, everywhere. ONE provider, so the
  *  product cannot have two hover speeds depending on which subtree the pointer
@@ -49,12 +38,10 @@ export const App = () => (
     <TooltipProvider delay={HINT}>
       <Session>
         <Space>
-          <WorkspaceBridge />
-          <Serve />
           <AuthGate>
-            <BrowserRouter>
-              <Routed />
-            </BrowserRouter>
+            <Suspense fallback={<Waiting />}>
+              <WorkspaceApp />
+            </Suspense>
           </AuthGate>
         </Space>
       </Session>

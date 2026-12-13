@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Theme } from '@hanzo/gui'
 import { Button, SizableText, Spinner, XStack, YStack } from '@hanzo/ui'
 import { SignInPanel } from '@hanzo/ui/auth/panel'
@@ -9,11 +9,14 @@ import { useSession } from '~/data/session.tsx'
 import { useSpace } from '~/data/space.tsx'
 import { useHanzoPreferences } from '~/settings/preferences.ts'
 import {
-  DesktopWindowControls,
   dragDesktopWindow,
   setTeamDesktopWindowMode,
   toggleDesktopMaximize,
-} from '~/shell/DesktopWindowChrome.tsx'
+} from '~/shell/desktopWindow.ts'
+
+const LazyDesktopWindowControls = lazy(() =>
+  import('~/shell/DesktopWindowChrome.tsx').then((m) => ({ default: m.DesktopWindowControls })),
+)
 import { gap, paint, round, rung } from '~/theme/theme.ts'
 
 import { Callback } from './Callback.tsx'
@@ -107,7 +110,7 @@ const GateHeader = ({ account, onLeave }: { account?: string | null; onLeave?: (
             <SizableText size={rung.small} color={paint.ink} fontWeight="500">Sign out</SizableText>
           </Button>
         ) : null}
-        <DesktopWindowControls />
+        {desktop ? <Suspense fallback={null}><LazyDesktopWindowControls /></Suspense> : null}
       </XStack>
     </header>
   )
@@ -353,7 +356,7 @@ const Forward = ({ to }: { to: string }) => {
   return <Waiting />
 }
 
-const Waiting = ({ account, onLeave }: { account?: string | null; onLeave?: () => void }) => (
+export const Waiting = ({ account, onLeave }: { account?: string | null; onLeave?: () => void }) => (
   <LoginShell slot="signin-waiting" account={account} onLeave={onLeave}>
     <YStack items="center" justify="center" gap={gap.tight}>
       <Spinner />
