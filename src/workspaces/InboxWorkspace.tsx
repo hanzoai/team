@@ -6,12 +6,14 @@
  * `Answered`) are URL-synced and mobile defaults to `Needs you`.
  *
  * Legacy `?view=approvals` deep links remain honored via `PendingApprovals`.
+ * "Needs you" opens with the HIP-1452 decisions filed at `/v1/inbox/approvals`.
  */
 import { ScrollArea, SizableText, XStack, YStack } from '@hanzo/ui'
 import { CheckCheck, Inbox as InboxIcon, RefreshCw } from '@hanzogui/lucide-icons-2'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 
+import { Decisions } from '~/inbox/Decisions.tsx'
 import { PendingApprovals, Quiet, Refused, usePendingCount } from '~/inbox/Pending.tsx'
 import { PulseCardView } from '~/inbox/PulseCardView.tsx'
 import {
@@ -44,6 +46,10 @@ export function InboxWorkspace() {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeView = resolveInboxTab(searchParams, { isMobile })
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
+  /** Pending HIP-1452 decisions, undefined until read; bumping the epoch re-reads them. */
+  const [decisionCount, setDecisionCount] = useState<number | undefined>(undefined)
+  const [decisionsEpoch, setDecisionsEpoch] = useState(0)
+  const showDecisions = activeView === 'needs-you' && (kindFilter === 'all' || kindFilter === 'decision')
 
   const setTab = (tab: InboxTab) => {
     const next = new URLSearchParams(searchParams)
@@ -56,6 +62,7 @@ export function InboxWorkspace() {
   const refreshAll = () => {
     retryBoard()
     void refreshInboxFromBackend()
+    setDecisionsEpoch((n) => n + 1)
   }
 
   const countsReady = counters.needsYou.phase === 'ready'
@@ -76,7 +83,11 @@ export function InboxWorkspace() {
     !inboxError
 
   const primaryTabs: ReadonlyArray<{ id: InboxTab; label: string; count?: number }> = [
-    { id: 'needs-you', label: 'Needs you', count: countsReady ? needsYouCards.length : undefined },
+    {
+      id: 'needs-you',
+      label: 'Needs you',
+      count: countsReady && decisionCount !== undefined ? needsYouCards.length + decisionCount : undefined,
+    },
     { id: 'held', label: 'Held', count: countsReady ? heldCards.length : undefined },
     { id: 'answered', label: 'Answered', count: countsReady ? answeredCards.length : undefined },
   ]
@@ -123,7 +134,7 @@ export function InboxWorkspace() {
                 data-testid="inbox-needs-you-badge"
               >
                 <SizableText fontSize={11} fontWeight="600" style={{ color: paint.ink }}>
-                  {`${counters.needsYou.count} needs you`}
+                  {`${counters.needsYou.count + (decisionCount ?? 0)} needs you`}
                 </SizableText>
               </XStack>
             ) : counters.needsYou.phase === 'loading' ? (
@@ -283,9 +294,13 @@ export function InboxWorkspace() {
                 />
               ) : null}
 
+              {showDecisions ? <Decisions key={decisionsEpoch} onCount={setDecisionCount} /> : null}
+
               {loading ? (
                 <Quiet>Syncing your inbox across workspaces…</Quiet>
-              ) : visible.length === 0 && boardView.status.phase !== 'error' && !inboxError ? (
+              ) : showDecisions && decisionCount !== 0 && visible.length === 0 ? null : visible.length === 0 &&
+                boardView.status.phase !== 'error' &&
+                !inboxError ? (
                 <YStack
                   p={24}
                   rounded={14}
