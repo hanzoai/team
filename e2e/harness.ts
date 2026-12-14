@@ -67,6 +67,11 @@ export interface HarnessOptions {
   faults?: HarnessFaults
   /** Inbox items in the backend's `teamInboxItem` shape; defaults to one mention. */
   inbox?: Array<Record<string, unknown>>
+  /**
+   * HIP-1452 approvals answered by GET /v1/inbox/approvals; a decide sets the
+   * row's status, and a decide whose `params_digest` differs answers 409.
+   */
+  approvals?: Array<Record<string, unknown>>
 }
 
 const TX_CREATE = 'core:class:TxCreateDoc'
@@ -588,6 +593,25 @@ export async function setupContractHarness(page: Page, options: HarnessOptions =
         output: 'E2E_OK',
         durationMs: 42,
       })
+    }
+
+    const approvals = options.approvals ?? []
+    if (path === '/v1/inbox/approvals' && method === 'GET') {
+      const status = url.searchParams.get('status')
+      return json({ data: approvals.filter((a) => !status || a.status === status) })
+    }
+    const decide = /^\/v1\/inbox\/approvals\/([^/]+)\/decide$/.exec(path)
+    if (decide && method === 'POST') {
+      const row = approvals.find((a) => a.id === decodeURIComponent(decide[1]!))
+      if (!row) return json({ detail: 'approval not found' }, 404)
+      const d = body as { decision?: string; params_digest?: string }
+      if (row.status !== 'pending' || d.params_digest !== row.params_digest) {
+        return json({ detail: 'params_digest does not match bound approval payload' }, 409)
+      }
+      row.status = d.decision
+      row.decided_by = HUMAN_UUID
+      row.receipt_hash = 'e2e-receipt'
+      return json(row)
     }
 
     if (path === '/v1/agents/agent-e2e-temp' && method === 'DELETE') {
