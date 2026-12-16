@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { DEFAULT_TEAM_SETTINGS, HANZO_TEAM_SETTINGS_KEY } from '../settings/preferences.ts'
 import {
   getWorkspace,
   mapChannelsToWorkspace,
@@ -160,4 +161,36 @@ test('DTO mappers convert real /v1/team/{members,channels,messages} and /v1/agen
   openThreadPane('ch-1', 'm-1')
   assert.equal(getWorkspace().rightPaneMode, 'thread')
   assert.deepEqual(getWorkspace().activeThread, { roomId: 'ch-1', messageId: 'm-1' })
+})
+
+test('rightPaneDefault controls initial rightPaneMode (collapsed by default, roster when open)', () => {
+  assert.equal(DEFAULT_TEAM_SETTINGS.rightPaneDefault, 'collapsed')
+
+  resetWorkspaceStore()
+  assert.equal(getWorkspace().rightPaneMode, 'closed')
+
+  const g = globalThis as { window?: unknown }
+  const prevWindow = g.window
+  const storage = new Map<string, string>([
+    [HANZO_TEAM_SETTINGS_KEY, JSON.stringify({ rightPaneDefault: 'open' })],
+  ])
+  g.window = {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    },
+  }
+  try {
+    resetWorkspaceStore()
+    assert.equal(getWorkspace().rightPaneMode, 'roster')
+
+    storage.set(HANZO_TEAM_SETTINGS_KEY, JSON.stringify({ rightPaneDefault: 'collapsed' }))
+    resetWorkspaceStore()
+    assert.equal(getWorkspace().rightPaneMode, 'closed')
+  } finally {
+    if (prevWindow === undefined) delete g.window
+    else g.window = prevWindow
+    resetWorkspaceStore()
+  }
 })
