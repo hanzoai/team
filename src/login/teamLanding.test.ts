@@ -37,3 +37,11 @@ test('TeamLanding places the Demo chip outside the screenshot frame so it never 
     'Demo chip must live in its own non-overlapping bar above the screenshot frame',
   )
 })
+
+test('the landing hero explains Team and keeps signup and source paths distinct', () => {
+  assert.match(RAW_SRC, /<Display>Work together with AI\.<\/Display>/)
+  assert.match(RAW_SRC, /<Signs hero \/>/)
+  assert.match(RAW_SRC, /const SIGN_IN = '\/login'/)
+  assert.match(RAW_SRC, /const SOURCE = 'https:\/\/factory\.hanzo\.ai\/hanzoai\/team'/)
+  assert.match(RAW_SRC, /href=\{hero \? SOURCE : DOCS\}/)
+})

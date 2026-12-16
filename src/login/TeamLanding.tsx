@@ -42,6 +42,7 @@ import { START } from './start.ts'
 const SITE = 'https://hanzo.ai'
 const DOCS = 'https://docs.hanzo.team'
 const SIGN_IN = '/login'
+const SOURCE = 'https://factory.hanzo.ai/hanzoai/team'
 
 /** A pane that arrives once. */
 const Pane = ({ children, ...slab }: SlabProps & { children?: ReactNode }) => (
@@ -158,13 +159,13 @@ const Facts = ({ facts }: { facts: readonly Fact[] }) => (
   </div>
 )
 
-const Signs = () => (
+const Signs = ({ hero = false }: { hero?: boolean }) => (
   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
     <Action fill href={SIGN_IN} data-testid="landing-signup-cta">
       Get started
     </Action>
-    <Action href={DOCS} target="_blank" rel="noreferrer">
-      Docs
+    <Action href={hero ? SOURCE : DOCS} target="_blank" rel="noreferrer">
+      {hero ? 'View source' : 'Docs'}
     </Action>
   </div>
 )
@@ -195,7 +196,7 @@ const FOOTER: readonly FooterColumn[] = [
     title: 'Resources',
     links: [
       { label: 'Documentation', href: DOCS, out: true },
-      { label: 'GitHub', href: 'https://github.com/hanzoai/team', out: true },
+      { label: 'Source', href: SOURCE, out: true },
       { label: 'Status', href: 'https://status.hanzo.ai', out: true },
     ],
   },
@@ -224,14 +225,10 @@ export function TeamLanding() {
                 <HanzoLogoMark size={24} />
                 <Eyebrow>Hanzo Team</Eyebrow>
               </div>
-              <div style={{ display: 'grid', gap: 32 }}>
-                <Display>
-                  People and agents,{' '}
-                  <Display render="span" color="$soft">
-                    one workspace.
-                  </Display>
-                </Display>
-                <Signs />
+              <div style={{ display: 'grid', gap: 24 }}>
+                <Display>Work together with AI.</Display>
+                <Lede>Discuss the work, track what’s next, and bring an agent into the conversation when you need one.</Lede>
+                <Signs hero />
               </div>
             </Pane>
             <Pane media>
@@ -244,7 +241,7 @@ export function TeamLanding() {
             <Pane justify="space-between" gap={32}>
               <Said
                 ink="Chat, tasks and docs share one place."
-                grey="Mention an agent in a channel, or message it directly. Every change shows up live for everyone."
+                grey="Mention an agent in a channel or message it directly without leaving the workspace."
               />
               <Picture inset shot={SHOTS.chat} />
             </Pane>
