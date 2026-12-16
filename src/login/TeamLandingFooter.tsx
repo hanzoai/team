@@ -27,7 +27,7 @@ export function TeamLandingFooter({ isLight, skillUrl = HANZO_SKILL_URL }: { isL
       data-slot="landing-footer"
     >
       <XStack
-        maxW={1160}
+        maxW={1200}
         width="100%"
         style={{ marginInline: 'auto' }}
         justify="space-between"

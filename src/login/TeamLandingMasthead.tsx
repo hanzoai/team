@@ -7,17 +7,11 @@ import { paint, round } from '~/theme/theme.ts'
 
 const SITE = 'https://hanzo.ai'
 
-export const PRIMARY_NAV = [
-  { label: 'Team', href: '#top' },
+export const TEAM_NAV = [
   { label: 'Features', href: '#features' },
+  { label: 'Workspace', href: '#workspace' },
   { label: 'Pricing', href: '#pricing' },
-] as const
-
-export const ECOSYSTEM_NAV = [
-  { label: 'App', href: 'https://hanzo.app' },
-  { label: 'Bot', href: 'https://hanzo.bot' },
-  { label: 'Platform', href: 'https://platform.hanzo.ai' },
-  { label: 'Docs', href: 'https://docs.hanzo.ai' },
+  { label: 'Docs', href: 'https://docs.hanzo.team' },
 ] as const
 
 export function TeamLandingMasthead({
@@ -70,74 +64,56 @@ export function TeamLandingMasthead({
         }}
         data-slot="landing-masthead"
       >
-        <XStack items="center" gap={20} shrink={0}>
-          <a
-            href={`${SITE}/`}
-            aria-label="hanzo"
-            data-slot="wordmark"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              color: paint.ink,
-              fontSize: 28,
-              fontWeight: 700,
-              letterSpacing: '-0.04em',
-              lineHeight: 1,
-              transform: 'translateY(-0.04em)',
-              textDecoration: 'none',
-            }}
-          >
-            hanzo
-          </a>
-
-          {showInlineNav ? (
-            <XStack render="nav" aria-label="Hanzo Team navigation" items="center" gap={2} shrink={0}>
-              {PRIMARY_NAV.map((item, idx) => (
-                <a key={item.label} href={item.href} style={{ textDecoration: 'none' }}>
-                  <XStack
-                    height={32}
-                    px={10}
-                    rounded={round.pill}
-                    items="center"
-                    hoverStyle={{ background: paint.hover }}
-                  >
-                    <SizableText
-                      fontSize={13}
-                      fontWeight="500"
-                      style={{ color: idx === 0 ? paint.ink : paint.mute, whiteSpace: 'nowrap' }}
-                    >
-                      {item.label}
-                    </SizableText>
-                  </XStack>
-                </a>
-              ))}
-              <YStack width={1} height={14} mx={6} style={{ backgroundColor: paint.rule }} />
-              {ECOSYSTEM_NAV.map((item) => (
-                <a
-                  key={item.label}
-                  href={item.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ textDecoration: 'none' }}
-                >
-                  <XStack
-                    height={32}
-                    px={10}
-                    rounded={round.pill}
-                    items="center"
-                    hoverStyle={{ background: paint.hover }}
-                  >
-                    <SizableText fontSize={13} fontWeight="400" style={{ color: paint.mute, whiteSpace: 'nowrap' }}>
-                      {item.label}
-                    </SizableText>
-                  </XStack>
-                </a>
-              ))}
-            </XStack>
-          ) : null}
-        </XStack>
+        <a
+          href={`${SITE}/`}
+          aria-label="hanzo"
+          data-slot="wordmark"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            color: paint.ink,
+            fontSize: 28,
+            fontWeight: 700,
+            letterSpacing: '-0.04em',
+            lineHeight: 1,
+            transform: 'translateY(-0.04em)',
+            textDecoration: 'none',
+            flexShrink: 0,
+          }}
+        >
+          hanzo
+        </a>
 
         <XStack items="center" gap={8} shrink={0}>
+          {showInlineNav ? (
+            <XStack render="nav" aria-label="Hanzo Team navigation" items="center" gap={2} mr={4} shrink={0}>
+              {TEAM_NAV.map((item) => {
+                const external = item.href.startsWith('http')
+                return (
+                  <a
+                    key={item.label}
+                    href={item.href}
+                    target={external ? '_blank' : undefined}
+                    rel={external ? 'noreferrer' : undefined}
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <XStack
+                      height={32}
+                      px={11}
+                      rounded={round.pill}
+                      items="center"
+                      hoverStyle={{ background: paint.hover }}
+                    >
+                      <SizableText fontSize={13} fontWeight="500" style={{ color: paint.mute, whiteSpace: 'nowrap' }}>
+                        {item.label}
+                      </SizableText>
+                    </XStack>
+                  </a>
+                )
+              })}
+            </XStack>
+          ) : null}
+
           <XStack
             {...press(onToggleTheme, 'Toggle light or dark theme')}
             width={32}
@@ -146,24 +122,34 @@ export function TeamLandingMasthead({
             borderWidth={1}
             items="center"
             justify="center"
-            style={{ backgroundColor: paint.card, borderColor: paint.border }}
+            style={{ backgroundColor: 'transparent', borderColor: paint.border }}
             hoverStyle={{ background: paint.hover }}
           >
             {isLight ? <Moon size={14} color={paint.mute} /> : <Sun size={14} color={paint.mute} />}
           </XStack>
+
           <a href="/login" style={{ textDecoration: 'none' }}>
             <XStack
               height={34}
-              px={14}
+              px={16}
               rounded={round.pill}
+              borderWidth={1}
               items="center"
-              style={{ backgroundColor: paint.composerAccent }}
+              justify="center"
+              style={{
+                backgroundColor: 'transparent',
+                borderColor: 'var(--team-landing-outline-border)',
+              }}
+              hoverStyle={{ background: paint.hover }}
+              data-testid="masthead-signin"
+              data-variant="outline"
             >
-              <SizableText fontSize={13} fontWeight="600" style={{ color: paint.composerAccentInk, whiteSpace: 'nowrap' }}>
+              <SizableText fontSize={13} fontWeight="500" style={{ color: paint.ink, whiteSpace: 'nowrap' }}>
                 Sign in
               </SizableText>
             </XStack>
           </a>
+
           {!showInlineNav ? (
             <XStack
               {...press(() => setMenuOpen((prev) => !prev), menuOpen ? 'Close navigation menu' : 'Open navigation menu')}
@@ -173,7 +159,7 @@ export function TeamLandingMasthead({
               borderWidth={1}
               items="center"
               justify="center"
-              style={{ backgroundColor: paint.card, borderColor: paint.border }}
+              style={{ backgroundColor: 'transparent', borderColor: paint.border }}
               hoverStyle={{ background: paint.hover }}
               data-testid="team-mobile-nav-trigger"
             >
@@ -201,7 +187,7 @@ export function TeamLandingMasthead({
           }}
           data-testid="team-mobile-nav-drawer"
         >
-          {[...PRIMARY_NAV, ...ECOSYSTEM_NAV].map((item) => {
+          {TEAM_NAV.map((item) => {
             const external = item.href.startsWith('http')
             return (
               <a
