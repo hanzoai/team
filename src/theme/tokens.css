@@ -212,6 +212,13 @@
   --team-urgent: var(--team-alert);
   --team-modal-glow: radial-gradient(circle at 50% 42%, rgba(120, 128, 170, 0.16) 0%, rgba(18, 18, 18, 0) 70%);
   --team-modal-shadow: 0 24px 80px rgba(0, 0, 0, 0.58);
+  --team-landing-bg: #050506;
+  --team-landing-hero-bg: radial-gradient(rgba(255, 255, 255, 0.10) 1px, transparent 1px);
+  --team-landing-hero-gradient: radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 48%, #0c0c0e 100%);
+  --team-landing-cta-glow: 0 0 28px rgba(255, 255, 255, 0.18);
+  --team-landing-tab-bg: rgba(14, 14, 16, 0.72);
+  --team-landing-tab-border: rgba(255, 255, 255, 0.14);
+  --team-landing-window-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
   --team-display-font: var(--hanzo-sans, "Zen", -apple-system, BlinkMacSystemFont, "Inter", sans-serif);
 }
 
@@ -338,6 +345,13 @@ html[data-appearance='clay']:not(.light) {
   --composer-warn: #b45309;
   --chat-user-bg: #f4f4f5;
   --chat-user-fg: #09090b;
+  --team-landing-bg: #fafafa;
+  --team-landing-hero-bg: radial-gradient(rgba(9, 9, 11, 0.10) 1px, transparent 1px);
+  --team-landing-hero-gradient: radial-gradient(circle at 18% 12%, rgba(9, 9, 11, 0.05) 0%, rgba(9, 9, 11, 0.02) 48%, #f4f4f5 100%);
+  --team-landing-cta-glow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  --team-landing-tab-bg: rgba(255, 255, 255, 0.84);
+  --team-landing-tab-border: rgba(9, 9, 11, 0.12);
+  --team-landing-window-shadow: 0 24px 64px rgba(0, 0, 0, 0.12);
 
   --team-ground: var(--background);
   --team-canvas: #fafafa;
