@@ -12,9 +12,12 @@ const TOPOLOGY_SRC = readFileSync(HERO_TOPOLOGY_PATH, 'utf8')
 const DATA_SRC = readFileSync(LANDING_DATA_PATH, 'utf8')
 const SRC = RAW_SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
 
-test('TeamLandingMasthead renders pure hanzo wordmark left, focused right-aligned Team nav (no App/Bot/Platform), and outline Sign in', () => {
+test('TeamLandingMasthead renders canonical hanzo SVG wordmark left, 24px padding, focused right-aligned Team nav (no App/Bot/Platform), and 34x14 outline Sign in', () => {
   assert.doesNotMatch(MASTHEAD_SRC, /HanzoLogoMark/, 'top-left masthead must render pure lowercase hanzo wordmark without leading square mark icon')
-  assert.match(MASTHEAD_SRC, /data-slot="wordmark"[\s\S]*?>\s*hanzo\s*<\/a>/, 'top-left wordmark must be pure lowercase hanzo')
+  assert.match(MASTHEAD_SRC, /data-size="28" data-slot="wordmark"/, 'top-left wordmark must carry canonical data-size="28" data-slot="wordmark"')
+  assert.match(MASTHEAD_SRC, /viewBox="0 0 2683 722"/, 'top-left wordmark must use canonical hanzo.ai 2683x722 SVG')
+  assert.match(MASTHEAD_SRC, /height:\s*'0\.722em'/, 'wordmark SVG must scale to 0.722em (20.22px at 28px)')
+  assert.match(MASTHEAD_SRC, /paddingInline:\s*24/, 'masthead must use exact 24px inline padding matching hanzo.ai')
   assert.match(MASTHEAD_SRC, /\{ label: 'Features', href: '#features' \}/, 'nav links to #features')
   assert.match(MASTHEAD_SRC, /\{ label: 'Workspace', href: '#workspace' \}/, 'nav links to #workspace')
   assert.match(MASTHEAD_SRC, /\{ label: 'Pricing', href: '#pricing' \}/, 'nav links to #pricing')
@@ -29,6 +32,8 @@ test('TeamLandingMasthead renders pure hanzo wordmark left, focused right-aligne
   }
 
   assert.match(MASTHEAD_SRC, /data-variant="outline"/, 'Sign in button must be outline style')
+  assert.match(MASTHEAD_SRC, /height=\{34\}[\s\S]*?px=\{14\}[\s\S]*?data-testid="masthead-signin"/, 'Sign in pill must be 34px tall with 14px inline padding')
+  assert.match(MASTHEAD_SRC, /fontSize=\{13\.5\}[\s\S]*?fontWeight="600"[\s\S]*?lineHeight=\{20\}/, 'Sign in label must be 13.5px/600/20px')
   assert.match(
     MASTHEAD_SRC,
     /backgroundColor:\s*['"]transparent['"][\s\S]*?data-testid="masthead-signin"[\s\S]*?Sign in/,
