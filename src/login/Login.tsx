@@ -24,6 +24,7 @@ import { enrolFailure } from './enrol.ts'
 import { cart, START } from './start.ts'
 import { TeamCheckoutLinks } from './TeamCheckoutLinks.tsx'
 import { TeamLanding } from './TeamLanding.tsx'
+import { HanzoWordmark } from './TeamLandingMasthead.tsx'
 
 const CALLBACK = '/auth/callback'
 const SITE = 'https://hanzo.ai'
@@ -82,9 +83,8 @@ function LoginFooter({ fg }: { fg: string }) {
   )
 }
 
-const WORDMARK_STYLE: CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', color: 'inherit', fontSize: 28,
-  fontWeight: 700, letterSpacing: '-0.04em', lineHeight: 1, transform: 'translateY(-0.04em)', textDecoration: 'none',
+const WORDMARK_LINK_STYLE: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', color: 'inherit', textDecoration: 'none',
 }
 
 const GateHeader = ({ account, onLeave }: { account?: string | null; onLeave?: () => void }) => {
@@ -97,12 +97,12 @@ const GateHeader = ({ account, onLeave }: { account?: string | null; onLeave?: (
       onMouseDown={desktop ? dragDesktopWindow : undefined}
       onDoubleClick={desktop ? toggleDesktopMaximize : undefined}
       style={{
-        width: '100%', height: desktop ? 44 : 60, paddingInline: desktop ? 14 : 'clamp(20px, 2.5vw, 36px)',
+        width: '100%', height: desktop ? 44 : 60, paddingInline: desktop ? 14 : 24,
         boxSizing: 'border-box', display: 'flex', alignItems: 'center',
         justifyContent: desktop ? 'flex-end' : 'space-between', flexShrink: 0,
       }}
     >
-      {!desktop ? <a href={`${SITE}/`} aria-label="hanzo" data-slot="wordmark" style={WORDMARK_STYLE}>hanzo</a> : null}
+      {!desktop ? <a href={`${SITE}/`} aria-label="hanzo" style={WORDMARK_LINK_STYLE}><HanzoWordmark /></a> : null}
       <XStack items="center" gap={gap.tight} shrink={0}>
         {account ? <SizableText size={rung.small} color={paint.mute}>{account}</SizableText> : null}
         {onLeave ? (

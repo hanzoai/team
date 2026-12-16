@@ -9,9 +9,8 @@ const TEAM_ICON = readFileSync(new URL('../../public/logos/hanzo-team.svg', impo
 test('Login renders canonical web hanzo wordmark masthead (60px) and compact desktop drag masthead (44px), 64px squircle, and Continue without signing in', () => {
   assert.ok(!LOGIN.includes('HEADER_LINKS'), 'marketing HEADER_LINKS must be removed')
   assert.ok(!LOGIN.includes('FOOTER_COLUMNS'), 'marketing FOOTER_COLUMNS must be removed')
-  assert.ok(LOGIN.includes('data-slot="wordmark"'), 'web login masthead must render canonical hanzo wordmark')
-  assert.ok(LOGIN.includes('fontSize: 28'), 'hanzo wordmark must be 28px')
-  assert.ok(LOGIN.includes("letterSpacing: '-0.04em'"), 'hanzo wordmark must use -0.04em tracking')
+  assert.ok(LOGIN.includes('<HanzoWordmark />'), 'web login masthead must render canonical hanzo SVG wordmark')
+  assert.ok(LOGIN.includes('paddingInline: desktop ? 14 : 24'), 'web login masthead must use 24px inline padding')
   assert.ok(LOGIN.includes('data-slot="masthead"'), 'masthead must be present')
   assert.ok(LOGIN.includes('height: desktop ? 44 : 60'), 'masthead must be 60px on web and 44px on desktop')
   assert.ok(LOGIN.includes("justifyContent: desktop ? 'flex-end' : 'space-between'"), 'masthead aligns wordmark left on web and window controls right on desktop')
