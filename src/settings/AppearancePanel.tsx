@@ -401,7 +401,7 @@ export function AppearancePanel() {
           modified={settings.rightPaneDefault !== d.rightPaneDefault}
           onReset={() => {
             resetSetting('rightPaneDefault')
-            setRightPaneDefaultOpen(true)
+            setRightPaneDefaultOpen(d.rightPaneDefault === 'open')
           }}
           control={
             <SegmentedChoice<TeamRightPaneDefault>
