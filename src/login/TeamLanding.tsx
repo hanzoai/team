@@ -21,17 +21,14 @@ import {
   Globe,
   Heart,
   Home,
-  Moon,
   Search,
   ShieldCheck,
-  Sun,
 } from '@hanzogui/lucide-icons-2'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { brand } from '~/data/brand.ts'
 import { useSession } from '~/data/session.tsx'
 import { useHanzoPreferences } from '~/settings/preferences.ts'
-import { HanzoLogoMark } from '~/shell/HanzoLogoMark.tsx'
 import { press } from '~/shell/press.ts'
 import { useWidth } from '~/shell/useWidth.ts'
 import { paint, round } from '~/theme/theme.ts'
@@ -51,9 +48,10 @@ import { shotSrc } from './shots.ts'
 import { SkillQuickstartCard } from './SkillQuickstartCard.tsx'
 import { START } from './start.ts'
 import { TeamLandingFooter } from './TeamLandingFooter.tsx'
+import { TeamLandingMasthead } from './TeamLandingMasthead.tsx'
 
 const SITE = 'https://hanzo.ai'
-const DOCS = 'https://docs.hanzo.team'
+const TEAM_DOCS = 'https://docs.hanzo.team'
 const SOURCE = 'https://factory.hanzo.ai/hanzoai/team'
 
 export function TeamLanding() {
@@ -63,6 +61,7 @@ export function TeamLanding() {
   const isLight = effectiveTheme === 'light'
   const showRails = viewportWidth >= 1080
   const showDividers = viewportWidth >= 640
+  const showInlineNav = viewportWidth >= 768
   const signedOut = standing !== 'in' || guest
   // Text beside the sign-in card needs ~680px in the centre column. Signed out, the right rail's
   // actions move under the text, so only the left rail (224px) takes width.
@@ -235,7 +234,7 @@ export function TeamLanding() {
         <a href={SOURCE} target="_blank" rel="noreferrer" aria-label="Factory source" style={{ color: 'inherit' }}>
           <GitBranch size={16} color={paint.mute} />
         </a>
-        <a href={DOCS} target="_blank" rel="noreferrer" aria-label="Docs" style={{ color: 'inherit' }}>
+        <a href={TEAM_DOCS} target="_blank" rel="noreferrer" aria-label="Docs" style={{ color: 'inherit' }}>
           <FileText size={16} color={paint.mute} />
         </a>
         <a href={SITE} target="_blank" rel="noreferrer" aria-label="Hanzo AI" style={{ color: 'inherit' }}>
@@ -262,104 +261,7 @@ export function TeamLanding() {
         }}
       >
         {/* CANONICAL HANZO CONSOLE TOP MASTHEAD */}
-        <XStack
-          render="header"
-          height={60}
-          px={20}
-          items="center"
-          justify="space-between"
-          gap={16}
-          borderBottomWidth={1}
-          style={{
-            borderBottomColor: paint.rule,
-            backgroundColor: isLight ? paint.ground : 'var(--team-landing-bg)',
-            position: 'sticky' as const,
-            top: 0,
-            zIndex: 50,
-          }}
-          data-slot="landing-masthead"
-        >
-          <XStack items="center" gap={10}>
-            <a
-              href={SITE}
-              aria-label="Hanzo"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                color: 'inherit',
-                textDecoration: 'none',
-              }}
-            >
-              <HanzoLogoMark size={20} />
-              <SizableText
-                fontSize={22}
-                fontWeight="700"
-                style={{ color: paint.ink, letterSpacing: '-0.04em', lineHeight: 1 }}
-              >
-                hanzo
-              </SizableText>
-            </a>
-            <YStack width={1} height={16} style={{ backgroundColor: paint.rule }} />
-            <SizableText fontSize={13} fontWeight="500" style={{ color: paint.mute }}>
-              Team
-            </SizableText>
-          </XStack>
-
-          {showDividers ? (
-            <XStack render="nav" aria-label="Hanzo Team navigation" items="center" gap={22}>
-              {[
-                ['Features', '#landing-showcase'],
-                ['Pricing', START],
-                ['Docs', DOCS],
-                ['Platform', 'https://platform.hanzo.ai'],
-                ['App', 'https://hanzo.app'],
-                ['Bot', 'https://hanzo.bot'],
-              ].map(([label, href]) => (
-                <a
-                  key={label}
-                  href={href}
-                  target={href.startsWith('http') ? '_blank' : undefined}
-                  rel={href.startsWith('http') ? 'noreferrer' : undefined}
-                  style={{ textDecoration: 'none' }}
-                >
-                  <SizableText fontSize={13} fontWeight="500" style={{ color: paint.mute }}>
-                    {label}
-                  </SizableText>
-                </a>
-              ))}
-            </XStack>
-          ) : null}
-
-          <XStack items="center" gap={10}>
-            <XStack
-              {...press(toggleTheme, 'Toggle light or dark theme')}
-              width={32}
-              height={32}
-              rounded={round.pill}
-              borderWidth={1}
-              items="center"
-              justify="center"
-              style={{ backgroundColor: paint.card, borderColor: paint.border }}
-              hoverStyle={{ background: paint.hover }}
-            >
-              {isLight ? <Moon size={14} color={paint.mute} /> : <Sun size={14} color={paint.mute} />}
-            </XStack>
-            <a href="/login" style={{ textDecoration: 'none' }}>
-              <XStack
-                height={34}
-                px={14}
-                rounded={round.pill}
-                items="center"
-                style={{ backgroundColor: paint.composerAccent }}
-              >
-                <SizableText fontSize={13} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-                  Sign in
-                </SizableText>
-              </XStack>
-            </a>
-          </XStack>
-        </XStack>
+        <TeamLandingMasthead isLight={isLight} showInlineNav={showInlineNav} onToggleTheme={toggleTheme} />
 
         {/* 3-COLUMN EDITORIAL BODY */}
         <XStack width="100%" shrink={0} items="flex-start">
@@ -486,6 +388,7 @@ export function TeamLanding() {
           <YStack flex={1} minW={0} items="center" pb={64} gap={36}>
             {/* Dot-grid Hero Band matching platform.hanzo.ai */}
             <YStack
+              id="top"
               width="100%"
               items="center"
               px={24}
@@ -600,7 +503,7 @@ export function TeamLanding() {
             </YStack>
 
             {/* Content below the hero band */}
-            <YStack width="100%" items="center" px={24} gap={36}>
+            <YStack id="features" width="100%" items="center" px={24} gap={36}>
               {/* Monochrome Obsidian Showcase Card with Interactive Tab Strip */}
               <YStack
                 id="landing-showcase"
@@ -806,6 +709,7 @@ export function TeamLanding() {
 
               {/* Live Selected Feature Callout */}
               <YStack
+                id="pricing"
                 width="100%"
                 maxW={860}
                 p={20}
