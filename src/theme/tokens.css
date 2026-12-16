@@ -218,6 +218,8 @@
   --team-landing-cta-glow: 0 0 28px rgba(255, 255, 255, 0.18);
   --team-landing-tab-bg: rgba(14, 14, 16, 0.72);
   --team-landing-tab-border: rgba(255, 255, 255, 0.14);
+  --team-landing-outline-border: rgba(255, 255, 255, 0.24);
+  --team-landing-badge-bg: rgba(255, 255, 255, 0.05);
   --team-landing-window-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
   --team-display-font: var(--hanzo-sans, "Zen", -apple-system, BlinkMacSystemFont, "Inter", sans-serif);
 }
@@ -351,6 +353,8 @@ html[data-appearance='clay']:not(.light) {
   --team-landing-cta-glow: 0 6px 24px rgba(0, 0, 0, 0.12);
   --team-landing-tab-bg: rgba(255, 255, 255, 0.84);
   --team-landing-tab-border: rgba(9, 9, 11, 0.12);
+  --team-landing-outline-border: rgba(9, 9, 11, 0.22);
+  --team-landing-badge-bg: rgba(9, 9, 11, 0.04);
   --team-landing-window-shadow: 0 24px 64px rgba(0, 0, 0, 0.12);
 
   --team-ground: var(--background);
@@ -501,4 +505,68 @@ html[data-desktop='true']:not([data-maximized='true']) #root::after {
 html.dark [data-shot='light'],
 html:not(.dark) [data-shot='dark'] {
   display: none;
+}
+
+/* ——— Unified Hanzo hero halftone: 10px topological wave heightfield + Blinn-Phong cursor gleam (1:1 with hanzo.ai) ——— */
+.hz-dither {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hz-dither-d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--team-ink, #f5f5f5);
+}
+
+.hz-dither canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent, #fff 8%, #fff 82%, transparent),
+    linear-gradient(to right, transparent, #fff 3%, #fff 97%, transparent);
+  mask-image:
+    linear-gradient(to bottom, transparent, #fff 8%, #fff 82%, transparent),
+    linear-gradient(to right, transparent, #fff 3%, #fff 97%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+html.light .hz-dither,
+.light .hz-dither {
+  display: none;
+}
+
+/* ——— Landing responsive symmetric grids ——— */
+.hz-team-features-grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.hz-team-pricing-grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 900px) {
+  .hz-team-features-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .hz-team-features-grid,
+  .hz-team-pricing-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

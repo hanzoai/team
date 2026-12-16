@@ -1,30 +1,17 @@
 /**
  * Hanzo Team Public Editorial Landing Page (`/` signed-out & `/landing` preview)
  *
- * Platform-aligned monochrome obsidian editorial layout:
- * - Sticky console masthead with Hanzo mark, navigation, and Sign in
- * - Left sticky feature directory rail (`Search ⌘F`, theme toggle, Home, Wall of love,
- *   Top features, Main benefits, More features)
- * - Dot-grid hero with display headline beside the shared `SignInPanel`
- *   (`@hanzo/ui/auth/panel`), `GetTheApp` chips, and Factory source links
- * - Interactive monochrome showcase cycling through theme-aware real Hanzo Team
- *   workspace captures (`objectFit: 'contain'` inside 16:9 frame — zero cropping),
- *   authentic Hanzo trust bar, live feature callout, `SkillQuickstartCard`, and footer
+ * Short, simple, high-converting `hanzo.ai`-aligned obsidian page:
+ * - Sticky 60px monochrome masthead (`hanzo` wordmark left; focused Team nav + outline `Sign in` right)
+ * - Full-height dynamic topology hero (`<HeroTopology />`, ported 1:1 from `hanzo-inc/site`) beside shared `SignInPanel`
+ * - Full-width interactive 9-tab workspace stage (`Home · Mail · Chat · Tasks · Calendar · Docs · CRM · Calls · Agents`)
+ * - Crisp 3×2 monochrome capability grid (`#features`) + honest 2-card pricing strip (`#pricing`) + sleek footer
  */
 import { Theme } from '@hanzo/gui'
-import { Input, SizableText, XStack, YStack } from '@hanzo/ui'
+import { SizableText, XStack, YStack } from '@hanzo/ui'
 import { SignInPanel } from '@hanzo/ui/auth/panel'
-import {
-  ArrowRight,
-  FileText,
-  GitBranch,
-  Globe,
-  Heart,
-  Home,
-  Search,
-  ShieldCheck,
-} from '@hanzogui/lucide-icons-2'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, Check, GitBranch } from '@hanzogui/lucide-icons-2'
+import { useState } from 'react'
 
 import { brand } from '~/data/brand.ts'
 import { useSession } from '~/data/session.tsx'
@@ -34,91 +21,55 @@ import { useWidth } from '~/shell/useWidth.ts'
 import { paint, round } from '~/theme/theme.ts'
 import { setAppearanceMode } from '~/workspace/store.ts'
 import { GetTheApp } from './GetTheApp.tsx'
-import {
-  ALL_NAV_ITEMS,
-  HANZO_SKILL_URL,
-  MAIN_BENEFITS,
-  MORE_FEATURES,
-  SHOWCASE_TABS,
-  TOP_FEATURES,
-  type Glyph,
-  type NavFeature,
-} from './landingData.ts'
+import { HeroTopology } from './HeroTopology.tsx'
+import { CAPABILITY_CARDS, HANZO_SKILL_URL, SHOWCASE_TABS } from './landingData.ts'
 import { shotSrc } from './shots.ts'
-import { SkillQuickstartCard } from './SkillQuickstartCard.tsx'
 import { START } from './start.ts'
 import { TeamLandingFooter } from './TeamLandingFooter.tsx'
 import { TeamLandingMasthead } from './TeamLandingMasthead.tsx'
 
 const SITE = 'https://hanzo.ai'
-const TEAM_DOCS = 'https://docs.hanzo.team'
 const SOURCE = 'https://factory.hanzo.ai/hanzoai/team'
+
+const OSS_FEATURES = [
+  'Full suite: Chat, Tasks, Docs, Mail, CRM, Calls & Agents',
+  'Self-host via Docker, Kubernetes, or local hanzod',
+  'Apache-2.0 / MIT · bring Zen or any OpenAI-compatible model',
+] as const
+
+const CLOUD_FEATURES = [
+  'Unified Hanzo billing & shared AI compute across Hanzo',
+  'SOC 2 · Hanzo IAM SSO · KMS secret isolation',
+  'Included with paid Hanzo plans from $15/mo · zero ops',
+] as const
 
 export function TeamLanding() {
   const { standing, guest, depart, enterGuest, request } = useSession()
   const { effectiveTheme } = useHanzoPreferences()
   const [viewportWidth, onLayout] = useWidth()
   const isLight = effectiveTheme === 'light'
-  const showRails = viewportWidth >= 1080
-  const showDividers = viewportWidth >= 640
   const showInlineNav = viewportWidth >= 768
   const signedOut = standing !== 'in' || guest
-  // Text beside the sign-in card needs ~680px in the centre column. Signed out, the right rail's
-  // actions move under the text, so only the left rail (224px) takes width.
-  const centre = viewportWidth - (showRails ? (signedOut ? 224 : 448) : 0) - 48
-  const split = signedOut && centre >= 680
-  const rightRail = showRails && !split
+  const split = signedOut && viewportWidth >= 960
   const [activeTabId, setActiveTabId] = useState<string>('home')
-  const [activeFeatureId, setActiveFeatureId] = useState<string>('home-nav')
-  const [query, setQuery] = useState('')
-  const searchRef = useRef<HTMLInputElement | null>(null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        searchRef.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
 
   const activeTabIdx = Math.max(
     0,
     SHOWCASE_TABS.findIndex((t) => t.id === activeTabId),
   )
   const activeTab = SHOWCASE_TABS[activeTabIdx] ?? SHOWCASE_TABS[0]
-  const activeFeature = ALL_NAV_ITEMS.find((f) => f.id === activeFeatureId) ?? null
-
-  const activeShot = activeFeature?.shot ?? activeTab.shot
-  const activeCaptionTitle = activeFeature ? activeFeature.label : activeTab.label
-  const activeCaptionBody = activeFeature ? activeFeature.summary : activeTab.summary
-
-  const filterList = (items: readonly NavFeature[]) => {
-    const q = query.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
-      (i) => i.label.toLowerCase().includes(q) || i.summary.toLowerCase().includes(q),
-    )
-  }
-
-  const filteredTop = useMemo(() => filterList(TOP_FEATURES), [query])
-  const filteredBenefits = useMemo(() => filterList(MAIN_BENEFITS), [query])
-  const filteredMore = useMemo(() => filterList(MORE_FEATURES), [query])
-
-  const selectFeature = (item: NavFeature) => {
-    setActiveFeatureId(item.id)
-    if (item.showcaseId) setActiveTabId(item.showcaseId)
-  }
 
   const nextShowcaseTab = () => {
     const next = SHOWCASE_TABS[(activeTabIdx + 1) % SHOWCASE_TABS.length]
-    setActiveFeatureId('home-nav')
     setActiveTabId(next.id)
   }
 
-  const startSignUp = () => {
+  const jumpToWorkspaceTab = (tabId: string) => {
+    setActiveTabId(tabId)
+    document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const openWorkspace = () => {
     if (standing === 'in' && !guest) {
       window.location.assign('/home')
       return
@@ -138,30 +89,30 @@ export function TeamLanding() {
     setAppearanceMode(isLight ? 'zen' : 'light')
   }
 
-  const signUpCta = (
-    <XStack
-      {...press(startSignUp, 'Sign Up')}
-      height={40}
-      px={18}
-      gap={7}
-      rounded={round.pill}
-      items="center"
-      justify="center"
-      style={{
-        backgroundColor: paint.composerAccent,
-        boxShadow: 'var(--team-landing-cta-glow)',
-      }}
-      data-testid="landing-signup-cta"
-    >
-      <SizableText fontSize={13.5} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-        Sign Up
-      </SizableText>
-      <ArrowRight size={14} color={paint.composerAccentInk} />
-    </XStack>
-  )
+  const actionRow = (
+    <XStack items="center" justify={split ? 'flex-start' : 'center'} gap={10} flexWrap="wrap">
+      {!signedOut ? (
+        <XStack
+          {...press(openWorkspace, 'Open Workspace')}
+          height={42}
+          px={22}
+          gap={7}
+          rounded={round.pill}
+          items="center"
+          justify="center"
+          style={{
+            backgroundColor: paint.composerAccent,
+            boxShadow: 'var(--team-landing-cta-glow)',
+          }}
+          data-testid="landing-get-hanzo-cta"
+        >
+          <SizableText fontSize={14} fontWeight="600" style={{ color: paint.composerAccentInk }}>
+            Open Workspace
+          </SizableText>
+          <ArrowRight size={14} color={paint.composerAccentInk} />
+        </XStack>
+      ) : null}
 
-  const demoCta = (
-    <XStack items="center" gap={10} flexWrap="wrap">
       <a
         href={`${SITE}/contact?product=team`}
         target="_blank"
@@ -183,6 +134,7 @@ export function TeamLanding() {
           </SizableText>
         </XStack>
       </a>
+
       <a href={SOURCE} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
         <XStack
           height={40}
@@ -204,46 +156,6 @@ export function TeamLanding() {
     </XStack>
   )
 
-  const downloadLinks = (
-    <YStack gap={8} pl={4}>
-      <SizableText fontSize={12} fontWeight="500" style={{ color: paint.dim }}>
-        Downloads
-      </SizableText>
-      <YStack gap={8} pl={8}>
-        {[
-          ['Download for Desktop', `${SITE}/download`],
-          ['Download for iOS', `${SITE}/download#ios`],
-          ['Download for Android', `${SITE}/download#android`],
-        ].map(([label, href]) => (
-          <a key={label} href={href} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-            <SizableText fontSize={13} style={{ color: paint.mute }}>
-              {label}
-            </SizableText>
-          </a>
-        ))}
-      </YStack>
-    </YStack>
-  )
-
-  const siteLinks = (
-    <YStack gap={10} pl={4}>
-      <SizableText fontSize={12} fontWeight="500" style={{ color: paint.dim }}>
-        Links
-      </SizableText>
-      <XStack items="center" gap={12} pl={4}>
-        <a href={SOURCE} target="_blank" rel="noreferrer" aria-label="Factory source" style={{ color: 'inherit' }}>
-          <GitBranch size={16} color={paint.mute} />
-        </a>
-        <a href={TEAM_DOCS} target="_blank" rel="noreferrer" aria-label="Docs" style={{ color: 'inherit' }}>
-          <FileText size={16} color={paint.mute} />
-        </a>
-        <a href={SITE} target="_blank" rel="noreferrer" aria-label="Hanzo AI" style={{ color: 'inherit' }}>
-          <Globe size={16} color={paint.mute} />
-        </a>
-      </XStack>
-    </YStack>
-  )
-
   return (
     <Theme name={effectiveTheme}>
       <YStack
@@ -260,548 +172,644 @@ export function TeamLanding() {
           overflowX: 'hidden',
         }}
       >
-        {/* CANONICAL HANZO CONSOLE TOP MASTHEAD */}
         <TeamLandingMasthead isLight={isLight} showInlineNav={showInlineNav} onToggleTheme={toggleTheme} />
 
-        {/* 3-COLUMN EDITORIAL BODY */}
-        <XStack width="100%" shrink={0} items="flex-start">
-          {/* LEFT RAIL: Sticky Docs & Feature Directory */}
-          {showRails ? (
+        {/* FULL-HEIGHT DYNAMIC TOPOLOGY HERO */}
+        <section
+          id="top"
+          data-testid="landing-hero-section"
+          style={{
+            position: 'relative',
+            isolation: 'isolate',
+            overflow: 'hidden',
+            width: '100%',
+            minHeight: 'calc(100dvh - 60px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderBottom: `1px solid ${paint.rule}`,
+            boxSizing: 'border-box',
+            flexShrink: 0,
+          }}
+        >
+          <HeroTopology />
+
+          <XStack
+            width="100%"
+            maxW={1160}
+            items="center"
+            justify={split ? 'space-between' : 'center'}
+            gap={split ? 48 : 32}
+            flexWrap={split ? 'nowrap' : 'wrap'}
+            style={{
+              position: 'relative',
+              zIndex: 1,
+              paddingInline: 'clamp(20px, 3vw, 40px)',
+              paddingBlock: split ? 48 : 36,
+              boxSizing: 'border-box',
+            }}
+            data-testid="landing-hero"
+          >
             <YStack
-              width={224}
-              shrink={0}
-              px={14}
-              py={16}
+              items={split ? 'flex-start' : 'center'}
               gap={18}
-              borderRightWidth={1}
-              style={{
-                borderRightColor: paint.rule,
-                position: 'sticky' as const,
-                top: 60,
-                height: 'calc(100dvh - 60px)',
-                overflowY: 'auto',
-              }}
-              data-testid="landing-left-rail"
+              flex={split ? 1 : undefined}
+              minW={0}
+              maxW={split ? 620 : 680}
+              width={split ? undefined : '100%'}
             >
-              {/* Search ⌘F */}
               <XStack
-                height={34}
-                px={11}
-                gap={7}
+                px={12}
+                py={5}
                 rounded={round.pill}
                 borderWidth={1}
                 items="center"
-                style={{ backgroundColor: paint.card, borderColor: paint.border }}
+                style={{
+                  backgroundColor: 'var(--team-landing-badge-bg)',
+                  borderColor: paint.border,
+                  backdropFilter: 'blur(8px)',
+                }}
               >
-                <Search size={13} color={paint.dim} />
-                <Input
-                  ref={searchRef}
-                  flex={1}
-                  unstyled
-                  fontSize={12.5}
-                  color={paint.ink}
-                  placeholder="Search ⌘F"
-                  value={query}
-                  onChangeText={setQuery}
-                />
+                <SizableText
+                  fontSize={11}
+                  fontWeight="600"
+                  style={{
+                    color: paint.mute,
+                    fontFamily: 'var(--font-mono)',
+                    letterSpacing: '0.08em',
+                  }}
+                >
+                  HANZO TEAM · MULTIPLAYER AI WORKSPACE
+                </SizableText>
               </XStack>
 
-              {/* Primary Links */}
-              <YStack gap={2}>
-                <LandingNavRow
-                  icon={Home}
-                  label="Home"
-                  active={activeFeatureId === 'home-nav'}
-                  onPress={() => {
-                    setActiveFeatureId('home-nav')
-                    setActiveTabId('home')
+              <YStack gap={10} items={split ? 'flex-start' : 'center'} width="100%">
+                <SizableText
+                  render="h1"
+                  m={0}
+                  fontSize={split ? 56 : viewportWidth < 480 ? 34 : 46}
+                  lineHeight={split ? 60 : viewportWidth < 480 ? 39 : 50}
+                  fontWeight="600"
+                  style={{
+                    color: paint.ink,
+                    fontFamily: 'var(--team-display-font)',
+                    letterSpacing: '-0.035em',
+                    textAlign: split ? 'left' : 'center',
                   }}
-                />
-                <LandingNavRow
-                  icon={Heart}
-                  label="Wall of love"
-                  active={activeFeatureId === 'love'}
-                  onPress={() => {
-                    setActiveFeatureId('love')
-                    document.getElementById('landing-proof')?.scrollIntoView({ behavior: 'smooth' })
+                  data-testid="landing-hero-title"
+                >
+                  The ultimate software suite.
+                </SizableText>
+
+                <SizableText
+                  fontSize={split ? 24 : viewportWidth < 480 ? 18 : 21}
+                  lineHeight={split ? 32 : 28}
+                  fontWeight="500"
+                  style={{
+                    color: paint.mute,
+                    fontFamily: 'var(--team-display-font)',
+                    letterSpacing: '-0.02em',
+                    textAlign: split ? 'left' : 'center',
                   }}
-                />
+                >
+                  Humans and AI teammates in one workspace.
+                </SizableText>
               </YStack>
 
-              {/* Top Features */}
-              {filteredTop.length > 0 ? (
-                <YStack gap={2}>
-                  <SizableText px={8} pb={4} fontSize={11.5} fontWeight="500" style={{ color: paint.dim }}>
-                    Top features
-                  </SizableText>
-                  {filteredTop.map((item) => (
-                    <LandingNavRow
-                      key={item.id}
-                      icon={item.icon}
-                      label={item.label}
-                      active={activeFeatureId === item.id}
-                      onPress={() => selectFeature(item)}
-                    />
-                  ))}
-                </YStack>
-              ) : null}
+              <SizableText
+                fontSize={16}
+                lineHeight={25}
+                style={{
+                  color: paint.dim,
+                  textAlign: split ? 'left' : 'center',
+                  maxWidth: 540,
+                }}
+              >
+                Replace Slack, Linear, Notion, Gmail, HubSpot, and Zoom with one fast, open-source workspace where agents work beside your team.
+              </SizableText>
 
-              {/* Main Benefits */}
-              {filteredBenefits.length > 0 ? (
-                <YStack gap={2}>
-                  <SizableText px={8} pb={4} fontSize={11.5} fontWeight="500" style={{ color: paint.dim }}>
-                    Main benefits
-                  </SizableText>
-                  {filteredBenefits.map((item) => (
-                    <LandingNavRow
-                      key={item.id}
-                      icon={item.icon}
-                      label={item.label}
-                      active={activeFeatureId === item.id}
-                      onPress={() => selectFeature(item)}
-                    />
-                  ))}
-                </YStack>
-              ) : null}
-
-              {/* More Features */}
-              {filteredMore.length > 0 ? (
-                <YStack gap={2}>
-                  <SizableText px={8} pb={4} fontSize={11.5} fontWeight="500" style={{ color: paint.dim }}>
-                    More features
-                  </SizableText>
-                  {filteredMore.map((item) => (
-                    <LandingNavRow
-                      key={item.id}
-                      icon={item.icon}
-                      label={item.label}
-                      active={activeFeatureId === item.id}
-                      onPress={() => selectFeature(item)}
-                    />
-                  ))}
+              {split || !signedOut ? (
+                <YStack
+                  gap={18}
+                  pt={6}
+                  width="100%"
+                  items={split ? 'flex-start' : 'center'}
+                  data-testid="landing-hero-actions"
+                >
+                  {actionRow}
+                  <GetTheApp center={!split} />
                 </YStack>
               ) : null}
             </YStack>
-          ) : null}
 
-          {/* CENTER COLUMN: Dot-Grid Hero + SignInPanel + Interactive Monochrome Showcase */}
-          <YStack flex={1} minW={0} items="center" pb={64} gap={36}>
-            {/* Dot-grid Hero Band matching platform.hanzo.ai */}
-            <YStack
-              id="top"
-              width="100%"
-              items="center"
-              px={24}
-              py={split ? 52 : 36}
-              borderBottomWidth={1}
-              style={{
-                borderBottomColor: paint.rule,
-                backgroundImage: 'var(--team-landing-hero-bg)',
-                backgroundSize: '18px 18px',
-              }}
-            >
-              <XStack
-                width="100%"
-                maxW={split ? 960 : 680}
-                items="center"
-                justify="center"
-                gap={split ? 40 : 28}
-                flexWrap={split ? 'nowrap' : 'wrap'}
-                data-testid="landing-hero"
+            {signedOut ? (
+              <YStack width="100%" maxW={split ? 400 : 420} shrink={0} data-testid="landing-signin-panel">
+                <SignInPanel
+                  title={`Sign in to Hanzo ${brand.title}`}
+                  line="Channels, issues, docs, mail, and AI teammates in one workspace."
+                  signin={SITE}
+                  request={request}
+                  termsHref={`${SITE}/terms`}
+                  privacyHref={`${SITE}/privacy`}
+                  background={paint.card}
+                  borderColor={paint.border}
+                  signup
+                />
+              </YStack>
+            ) : null}
+
+            {signedOut && !split ? (
+              <YStack width="100%" items="center" gap={18} pt={4} data-testid="landing-hero-actions">
+                {actionRow}
+                <GetTheApp center />
+              </YStack>
+            ) : null}
+          </XStack>
+        </section>
+
+        {/* FULL-WIDTH INTERACTIVE WORKSPACE STAGE */}
+        <YStack
+          id="workspace"
+          width="100%"
+          shrink={0}
+          items="center"
+          style={{
+            paddingInline: 'clamp(16px, 3vw, 36px)',
+            paddingBlock: 'clamp(52px, 6vw, 84px)',
+            boxSizing: 'border-box',
+          }}
+        >
+          <YStack width="100%" maxW={1200} gap={24} items="center">
+            <YStack gap={8} items="center" maxW={680}>
+              <SizableText
+                fontSize={11}
+                fontWeight="600"
+                style={{ color: paint.dim, fontFamily: 'var(--font-mono)', letterSpacing: '0.1em' }}
               >
-                <YStack
-                  items={split ? 'flex-start' : 'center'}
-                  gap={16}
-                  flex={split ? 1 : undefined}
-                  minW={0}
-                  width={split ? undefined : '100%'}
+                WORKSPACE
+              </SizableText>
+              <SizableText
+                render="h2"
+                m={0}
+                fontSize={viewportWidth < 640 ? 28 : 36}
+                lineHeight={viewportWidth < 640 ? 34 : 42}
+                fontWeight="600"
+                style={{
+                  color: paint.ink,
+                  fontFamily: 'var(--team-display-font)',
+                  letterSpacing: '-0.03em',
+                  textAlign: 'center',
+                }}
+              >
+                Every surface, one obsidian command center.
+              </SizableText>
+            </YStack>
+
+            <YStack
+              id="landing-showcase"
+              width="100%"
+              rounded={20}
+              pt={18}
+              px={viewportWidth < 640 ? 12 : 20}
+              pb={viewportWidth < 640 ? 14 : 20}
+              gap={16}
+              overflow="hidden"
+              items="center"
+              borderWidth={1}
+              style={{
+                borderColor: paint.border,
+                background: 'var(--team-landing-hero-gradient)',
+                boxShadow: 'var(--team-landing-window-shadow)',
+              }}
+              data-testid="landing-showcase-card"
+            >
+              {/* Pill Tab Switcher */}
+              <XStack items="center" justify="center" gap={8} maxW="100%">
+                <XStack
+                  p={4}
+                  gap={2}
+                  rounded={round.pill}
+                  borderWidth={1}
+                  maxW="100%"
+                  style={{
+                    backgroundColor: 'var(--team-landing-tab-bg)',
+                    borderColor: 'var(--team-landing-tab-border)',
+                    backdropFilter: 'blur(12px)',
+                    overflowX: 'auto',
+                    scrollbarWidth: 'none',
+                  }}
                 >
-                  <SizableText
-                    render="h1"
-                    m={0}
-                    fontSize={split ? 46 : viewportWidth < 480 ? 34 : 44}
-                    lineHeight={split ? 52 : viewportWidth < 480 ? 40 : 50}
-                    fontWeight="600"
-                    style={{
-                      color: paint.ink,
-                      fontFamily: 'var(--team-display-font)',
-                      letterSpacing: '-0.03em',
-                      textAlign: split ? 'left' : 'center',
-                    }}
-                    data-testid="landing-hero-title"
-                  >
-                    The ultimate software suite.
-                  </SizableText>
-
-                  <SizableText
-                    fontSize={16.5}
-                    lineHeight={25}
-                    style={{
-                      color: paint.mute,
-                      textAlign: split ? 'left' : 'center',
-                      maxWidth: 520,
-                    }}
-                  >
-                    Hanzo Team replaces 27+ apps with a cohesive, fast, open source workspace for humans and AI teammates.
-                  </SizableText>
-
-                  {split ? (
-                    <YStack gap={20} pt={8} width="100%" items="flex-start" data-testid="landing-hero-actions">
-                      {demoCta}
-                      <GetTheApp />
-                    </YStack>
-                  ) : null}
-
-                  {signedOut ? null : (
-                    <XStack items="center" justify="center" flexWrap="wrap" gap={12} pt={6}>
+                  {SHOWCASE_TABS.map((tab) => {
+                    const active = tab.id === activeTab.id
+                    return (
                       <XStack
-                        {...press(startSignUp, 'Open Workspace')}
-                        height={42}
-                        px={26}
+                        key={tab.id}
+                        {...press(() => setActiveTabId(tab.id), tab.label)}
+                        height={32}
+                        px={14}
                         rounded={round.pill}
                         items="center"
-                        justify="center"
-                        style={{
-                          backgroundColor: paint.composerAccent,
-                          boxShadow: 'var(--team-landing-cta-glow)',
-                        }}
-                        data-testid="landing-get-hanzo-cta"
+                        style={{ backgroundColor: active ? paint.composerAccent : 'transparent' }}
+                        data-testid={`landing-tab-${tab.id}`}
                       >
-                        <SizableText fontSize={14} fontWeight="600" style={{ color: paint.composerAccentInk }}>
-                          Open Workspace
+                        <SizableText
+                          fontSize={13}
+                          fontWeight={active ? '600' : '500'}
+                          style={{ color: active ? paint.composerAccentInk : paint.ink, whiteSpace: 'nowrap' }}
+                        >
+                          {tab.label}
                         </SizableText>
                       </XStack>
-                      {demoCta}
-                    </XStack>
-                  )}
-                </YStack>
+                    )
+                  })}
+                </XStack>
 
-                {signedOut ? (
-                  <YStack width="100%" maxW={split ? 380 : 420} shrink={0} data-testid="landing-signin-panel">
-                    <SignInPanel
-                      title={`Sign in to Hanzo ${brand.title}`}
-                      line="Channels, issues, docs, mail, and AI teammates in one workspace."
-                      signin={SITE}
-                      request={request}
-                      termsHref={`${SITE}/terms`}
-                      privacyHref={`${SITE}/privacy`}
-                      background={paint.card}
-                      borderColor={paint.border}
-                      signup
-                    />
-                  </YStack>
-                ) : null}
-
-                {/* Narrow: actions centered under the card */}
-                {signedOut && !split ? (
-                  <YStack width="100%" items="center" gap={18} pt={4} data-testid="landing-hero-actions">
-                    {demoCta}
-                    <GetTheApp center />
-                  </YStack>
-                ) : null}
+                <XStack
+                  {...press(nextShowcaseTab, 'Next showcase view')}
+                  width={38}
+                  height={38}
+                  rounded={round.pill}
+                  borderWidth={1}
+                  items="center"
+                  justify="center"
+                  shrink={0}
+                  style={{
+                    backgroundColor: 'var(--team-landing-tab-bg)',
+                    borderColor: 'var(--team-landing-tab-border)',
+                    backdropFilter: 'blur(12px)',
+                  }}
+                  hoverStyle={{ background: paint.hover }}
+                  data-testid="landing-tab-next"
+                >
+                  <ArrowRight size={15} color={paint.ink} />
+                </XStack>
               </XStack>
-            </YStack>
 
-            {/* Content below the hero band */}
-            <YStack id="features" width="100%" items="center" px={24} gap={36}>
-              {/* Monochrome Obsidian Showcase Card with Interactive Tab Strip */}
+              {/* Framed 16:9 Product Capture (objectFit: contain — zero cropping) */}
               <YStack
-                id="landing-showcase"
                 width="100%"
-                maxW={860}
-                rounded={20}
-                pt={18}
-                px={viewportWidth < 640 ? 12 : 20}
-                pb={viewportWidth < 640 ? 12 : 20}
-                gap={16}
-                overflow="hidden"
-                items="center"
+                rounded={12}
                 borderWidth={1}
-                style={{
-                  borderColor: paint.border,
-                  background: 'var(--team-landing-hero-gradient)',
-                  boxShadow: 'var(--team-landing-window-shadow)',
-                }}
-                data-testid="landing-showcase-card"
+                overflow="hidden"
+                style={{ borderColor: paint.border, backgroundColor: paint.ground }}
               >
-                {/* Floating Tab Pill Bar + Next Arrow */}
-                <XStack items="center" justify="center" gap={8} maxW="100%">
+                <XStack
+                  data-slot="landing-picture-bar"
+                  height={32}
+                  px={14}
+                  items="center"
+                  justify="space-between"
+                  borderBottomWidth={1}
+                  style={{ backgroundColor: paint.card, borderBottomColor: paint.rule }}
+                >
+                  <XStack gap={6} items="center">
+                    <YStack width={8} height={8} rounded={round.pill} style={{ backgroundColor: paint.border }} />
+                    <YStack width={8} height={8} rounded={round.pill} style={{ backgroundColor: paint.border }} />
+                    <YStack width={8} height={8} rounded={round.pill} style={{ backgroundColor: paint.border }} />
+                  </XStack>
+                  <SizableText fontSize={11} style={{ color: paint.dim, fontFamily: 'var(--font-mono)' }}>
+                    {`hanzo.team / ${activeTab.id}`}
+                  </SizableText>
                   <XStack
-                    p={4}
-                    gap={2}
+                    px={8}
+                    py={2}
                     rounded={round.pill}
                     borderWidth={1}
-                    maxW="100%"
-                    style={{
-                      backgroundColor: 'var(--team-landing-tab-bg)',
-                      borderColor: 'var(--team-landing-tab-border)',
-                      backdropFilter: 'blur(12px)',
-                      overflowX: 'auto',
-                      scrollbarWidth: 'none',
-                    }}
+                    style={{ borderColor: paint.border, backgroundColor: paint.ground }}
                   >
-                    {SHOWCASE_TABS.map((tab) => {
-                      const active = tab.id === activeTab.id && !activeFeature?.shot
-                      return (
-                        <XStack
-                          key={tab.id}
-                          {...press(() => {
-                            setActiveFeatureId('home-nav')
-                            setActiveTabId(tab.id)
-                          }, tab.label)}
-                          height={32}
-                          px={14}
-                          rounded={round.pill}
-                          items="center"
-                          style={{ backgroundColor: active ? paint.composerAccent : 'transparent' }}
-                          data-testid={`landing-tab-${tab.id}`}
-                        >
-                          <SizableText
-                            fontSize={13}
-                            fontWeight={active ? '600' : '500'}
-                            style={{ color: active ? paint.composerAccentInk : paint.ink, whiteSpace: 'nowrap' }}
-                          >
-                            {tab.label}
-                          </SizableText>
-                        </XStack>
-                      )
-                    })}
+                    <SizableText fontSize={10.5} fontWeight="500" style={{ color: paint.dim }}>
+                      Demo
+                    </SizableText>
                   </XStack>
+                </XStack>
 
+                <div
+                  data-slot="landing-picture-frame"
+                  style={{
+                    position: 'relative',
+                    width: '100%',
+                    aspectRatio: '16 / 9',
+                    backgroundColor: paint.ground,
+                  }}
+                >
+                  <img
+                    src={shotSrc(activeTab.shot, isLight ? 'light' : 'dark')}
+                    alt={activeTab.shot.alt}
+                    decoding="async"
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      objectPosition: 'center center',
+                    }}
+                    data-testid="landing-showcase-img"
+                  />
+                </div>
+              </YStack>
+
+              {/* Subtle Caption + Next Trigger */}
+              <XStack width="100%" px={4} items="center" justify="space-between" flexWrap="wrap" gap={12}>
+                <YStack gap={2} flex={1} minW={240}>
+                  <SizableText fontSize={14} fontWeight="600" style={{ color: paint.ink }}>
+                    {activeTab.headline}
+                  </SizableText>
+                  <SizableText fontSize={13} lineHeight={20} style={{ color: paint.mute }}>
+                    {activeTab.summary}
+                  </SizableText>
+                </YStack>
+                <XStack
+                  {...press(nextShowcaseTab, 'Next surface')}
+                  height={32}
+                  px={14}
+                  gap={6}
+                  rounded={round.pill}
+                  borderWidth={1}
+                  items="center"
+                  shrink={0}
+                  style={{ backgroundColor: 'transparent', borderColor: paint.border }}
+                  hoverStyle={{ background: paint.hover }}
+                >
+                  <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.ink }}>
+                    Next
+                  </SizableText>
+                  <ArrowRight size={13} color={paint.ink} />
+                </XStack>
+              </XStack>
+            </YStack>
+          </YStack>
+        </YStack>
+
+        {/* TIGHT 3x2 MONOCHROME CAPABILITY GRID */}
+        <YStack
+          id="features"
+          width="100%"
+          shrink={0}
+          items="center"
+          borderTopWidth={1}
+          style={{
+            borderTopColor: paint.rule,
+            paddingInline: 'clamp(16px, 3vw, 36px)',
+            paddingBlock: 'clamp(52px, 6vw, 80px)',
+            boxSizing: 'border-box',
+          }}
+        >
+          <YStack width="100%" maxW={1200} gap={28}>
+            <YStack gap={8} maxW={640}>
+              <SizableText
+                fontSize={11}
+                fontWeight="600"
+                style={{ color: paint.dim, fontFamily: 'var(--font-mono)', letterSpacing: '0.1em' }}
+              >
+                FEATURES
+              </SizableText>
+              <SizableText
+                render="h2"
+                m={0}
+                fontSize={viewportWidth < 640 ? 28 : 34}
+                lineHeight={viewportWidth < 640 ? 34 : 40}
+                fontWeight="600"
+                style={{
+                  color: paint.ink,
+                  fontFamily: 'var(--team-display-font)',
+                  letterSpacing: '-0.03em',
+                }}
+              >
+                Six core surfaces. Zero tab sprawl.
+              </SizableText>
+            </YStack>
+
+            <div className="hz-team-features-grid" data-testid="landing-features-grid">
+              {CAPABILITY_CARDS.map((card) => {
+                const Icon = card.icon
+                return (
+                  <YStack
+                    key={card.id}
+                    {...press(() => jumpToWorkspaceTab(card.tabId), `Preview ${card.title}`)}
+                    p={22}
+                    gap={12}
+                    rounded={14}
+                    borderWidth={1}
+                    style={{
+                      backgroundColor: paint.card,
+                      borderColor: paint.border,
+                      boxSizing: 'border-box',
+                    }}
+                    hoverStyle={{ background: paint.hover }}
+                  >
+                    <XStack items="center" justify="space-between">
+                      <YStack
+                        width={36}
+                        height={36}
+                        rounded={10}
+                        borderWidth={1}
+                        items="center"
+                        justify="center"
+                        style={{ backgroundColor: paint.ground, borderColor: paint.border }}
+                      >
+                        <Icon size={17} color={paint.ink} />
+                      </YStack>
+                      <ArrowRight size={14} color={paint.dim} />
+                    </XStack>
+                    <YStack gap={6}>
+                      <SizableText fontSize={16} fontWeight="600" style={{ color: paint.ink, letterSpacing: '-0.015em' }}>
+                        {card.title}
+                      </SizableText>
+                      <SizableText fontSize={13.5} lineHeight={21} style={{ color: paint.mute }}>
+                        {card.summary}
+                      </SizableText>
+                    </YStack>
+                  </YStack>
+                )
+              })}
+            </div>
+          </YStack>
+        </YStack>
+
+        {/* CLEAN, HONEST 2-CARD PRICING STRIP */}
+        <YStack
+          id="pricing"
+          width="100%"
+          shrink={0}
+          items="center"
+          borderTopWidth={1}
+          style={{
+            borderTopColor: paint.rule,
+            paddingInline: 'clamp(16px, 3vw, 36px)',
+            paddingBlock: 'clamp(52px, 6vw, 80px)',
+            boxSizing: 'border-box',
+          }}
+        >
+          <YStack width="100%" maxW={1200} gap={28}>
+            <YStack gap={8} maxW={640}>
+              <SizableText
+                fontSize={11}
+                fontWeight="600"
+                style={{ color: paint.dim, fontFamily: 'var(--font-mono)', letterSpacing: '0.1em' }}
+              >
+                PRICING
+              </SizableText>
+              <SizableText
+                render="h2"
+                m={0}
+                fontSize={viewportWidth < 640 ? 28 : 34}
+                lineHeight={viewportWidth < 640 ? 34 : 40}
+                fontWeight="600"
+                style={{
+                  color: paint.ink,
+                  fontFamily: 'var(--team-display-font)',
+                  letterSpacing: '-0.03em',
+                }}
+              >
+                Open source forever. Managed when you scale.
+              </SizableText>
+            </YStack>
+
+            <div className="hz-team-pricing-grid" data-testid="landing-pricing-grid">
+              {/* Card 1: Open Source / Self-Hosted */}
+              <YStack
+                p={28}
+                gap={20}
+                rounded={16}
+                borderWidth={1}
+                justify="space-between"
+                style={{ backgroundColor: paint.card, borderColor: paint.border, boxSizing: 'border-box' }}
+              >
+                <YStack gap={16}>
+                  <YStack gap={6}>
+                    <SizableText
+                      fontSize={12}
+                      fontWeight="600"
+                      style={{ color: paint.dim, fontFamily: 'var(--font-mono)', letterSpacing: '0.06em' }}
+                    >
+                      OPEN SOURCE · SELF-HOSTED
+                    </SizableText>
+                    <XStack items="baseline" gap={8}>
+                      <SizableText fontSize={36} fontWeight="700" style={{ color: paint.ink, letterSpacing: '-0.03em' }}>
+                        $0
+                      </SizableText>
+                      <SizableText fontSize={14} style={{ color: paint.mute }}>
+                        forever · unlimited seats
+                      </SizableText>
+                    </XStack>
+                  </YStack>
+
+                  <YStack gap={10}>
+                    {OSS_FEATURES.map((line) => (
+                      <XStack key={line} items="center" gap={10}>
+                        <Check size={14} color={paint.mute} />
+                        <SizableText fontSize={13.5} lineHeight={20} style={{ color: paint.mute }}>
+                          {line}
+                        </SizableText>
+                      </XStack>
+                    ))}
+                  </YStack>
+                </YStack>
+
+                <a href={SOURCE} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
                   <XStack
-                    {...press(nextShowcaseTab, 'Next showcase view')}
-                    width={38}
-                    height={38}
+                    height={40}
+                    px={18}
+                    gap={8}
                     rounded={round.pill}
                     borderWidth={1}
                     items="center"
                     justify="center"
-                    shrink={0}
-                    style={{
-                      backgroundColor: 'var(--team-landing-tab-bg)',
-                      borderColor: 'var(--team-landing-tab-border)',
-                      backdropFilter: 'blur(12px)',
-                    }}
-                    data-testid="landing-tab-next"
+                    style={{ backgroundColor: 'transparent', borderColor: 'var(--team-landing-outline-border)' }}
+                    hoverStyle={{ background: paint.hover }}
                   >
-                    <ArrowRight size={15} color={paint.ink} />
-                  </XStack>
-                </XStack>
-
-                {/* Framed Application Screenshot Window (16:9 contain — never cropped) */}
-                <YStack
-                  width="100%"
-                  rounded={12}
-                  borderWidth={1}
-                  overflow="hidden"
-                  style={{
-                    borderColor: paint.border,
-                    backgroundColor: paint.ground,
-                  }}
-                >
-                  {/* Minimal Window Header Strip with non-overlapping Demo pill */}
-                  <XStack
-                    data-slot="landing-picture-bar"
-                    height={30}
-                    px={12}
-                    items="center"
-                    justify="space-between"
-                    borderBottomWidth={1}
-                    style={{ backgroundColor: paint.card, borderBottomColor: paint.rule }}
-                  >
-                    <XStack gap={6} items="center">
-                      <YStack width={8} height={8} rounded={round.pill} style={{ backgroundColor: paint.border }} />
-                      <YStack width={8} height={8} rounded={round.pill} style={{ backgroundColor: paint.border }} />
-                      <YStack width={8} height={8} rounded={round.pill} style={{ backgroundColor: paint.border }} />
-                    </XStack>
-                    <SizableText fontSize={11} style={{ color: paint.dim, fontFamily: 'var(--font-mono)' }}>
-                      {`hanzo.team / ${activeCaptionTitle.toLowerCase()}`}
+                    <GitBranch size={14} color={paint.ink} />
+                    <SizableText fontSize={13.5} fontWeight="500" style={{ color: paint.ink }}>
+                      Deploy from Factory
                     </SizableText>
+                  </XStack>
+                </a>
+              </YStack>
+
+              {/* Card 2: Hanzo Cloud Team */}
+              <YStack
+                p={28}
+                gap={20}
+                rounded={16}
+                borderWidth={1}
+                justify="space-between"
+                style={{ backgroundColor: paint.card, borderColor: 'var(--team-landing-outline-border)', boxSizing: 'border-box' }}
+              >
+                <YStack gap={16}>
+                  <YStack gap={6}>
+                    <SizableText
+                      fontSize={12}
+                      fontWeight="600"
+                      style={{ color: paint.ink, fontFamily: 'var(--font-mono)', letterSpacing: '0.06em' }}
+                    >
+                      HANZO CLOUD TEAM
+                    </SizableText>
+                    <XStack items="baseline" gap={8}>
+                      <SizableText fontSize={36} fontWeight="700" style={{ color: paint.ink, letterSpacing: '-0.03em' }}>
+                        $20
+                      </SizableText>
+                      <SizableText fontSize={14} style={{ color: paint.mute }}>
+                        / seat / mo · unified Hanzo billing
+                      </SizableText>
+                    </XStack>
+                  </YStack>
+
+                  <YStack gap={10}>
+                    {CLOUD_FEATURES.map((line) => (
+                      <XStack key={line} items="center" gap={10}>
+                        <Check size={14} color={paint.ink} />
+                        <SizableText fontSize={13.5} lineHeight={20} style={{ color: paint.ink }}>
+                          {line}
+                        </SizableText>
+                      </XStack>
+                    ))}
+                  </YStack>
+                </YStack>
+
+                <XStack items="center" gap={12} flexWrap="wrap">
+                  <a href="/login" style={{ textDecoration: 'none', flex: 1, minWidth: 150 }}>
                     <XStack
-                      px={8}
-                      py={2}
+                      height={40}
+                      px={20}
+                      gap={7}
+                      rounded={round.pill}
+                      items="center"
+                      justify="center"
+                      style={{
+                        backgroundColor: paint.composerAccent,
+                        boxShadow: 'var(--team-landing-cta-glow)',
+                      }}
+                    >
+                      <SizableText fontSize={13.5} fontWeight="600" style={{ color: paint.composerAccentInk }}>
+                        Sign in
+                      </SizableText>
+                      <ArrowRight size={14} color={paint.composerAccentInk} />
+                    </XStack>
+                  </a>
+                  <a href={START} style={{ textDecoration: 'none' }}>
+                    <XStack
+                      height={40}
+                      px={16}
                       rounded={round.pill}
                       borderWidth={1}
-                      style={{ borderColor: paint.border, backgroundColor: paint.ground }}
+                      items="center"
+                      justify="center"
+                      style={{ backgroundColor: 'transparent', borderColor: paint.border }}
+                      hoverStyle={{ background: paint.hover }}
                     >
-                      <SizableText fontSize={10.5} fontWeight="500" style={{ color: paint.dim }}>
-                        Demo
+                      <SizableText fontSize={13} fontWeight="500" style={{ color: paint.mute }}>
+                        Create a team →
                       </SizableText>
                     </XStack>
-                  </XStack>
-
-                  <div
-                    data-slot="landing-picture-frame"
-                    style={{
-                      position: 'relative',
-                      width: '100%',
-                      aspectRatio: '16 / 9',
-                      backgroundColor: paint.ground,
-                    }}
-                  >
-                    <img
-                      src={shotSrc(activeShot, isLight ? 'light' : 'dark')}
-                      alt={activeShot.alt}
-                      decoding="async"
-                      style={{
-                        display: 'block',
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'contain',
-                        objectPosition: 'center center',
-                      }}
-                      data-testid="landing-showcase-img"
-                    />
-                  </div>
-                </YStack>
-              </YStack>
-
-              {/* Trust & Proof Bar (3 Columns) */}
-              <XStack
-                id="landing-proof"
-                width="100%"
-                maxW={860}
-                pt={4}
-                items="center"
-                justify="space-around"
-                flexWrap="wrap"
-                gap={24}
-              >
-                <YStack items="center" gap={6} flex={1} minW={180}>
-                  <SizableText fontSize={18} fontWeight="700" style={{ color: paint.ink, letterSpacing: -0.4 }}>
-                    Hanzo AI
-                  </SizableText>
-                  <SizableText fontSize={12.5} style={{ color: paint.dim }}>
-                    Techstars &apos;17 · Enterprise AI Cloud
-                  </SizableText>
-                </YStack>
-
-                {showDividers ? <YStack width={1} height={36} style={{ backgroundColor: paint.rule }} /> : null}
-
-                <YStack items="center" gap={6} flex={1} minW={180}>
-                  <XStack items="center" gap={8}>
-                    <ShieldCheck size={20} color={paint.ink} />
-                    <SizableText fontSize={15} fontWeight="600" style={{ color: paint.ink }}>
-                      SOC 2 · IAM · KMS
-                    </SizableText>
-                  </XStack>
-                  <SizableText fontSize={12.5} style={{ color: paint.dim }}>
-                    Zero-trust Hanzo Cloud &amp; local hanzod
-                  </SizableText>
-                </YStack>
-
-                {showDividers ? <YStack width={1} height={36} style={{ backgroundColor: paint.rule }} /> : null}
-
-                <YStack items="center" gap={6} flex={1} minW={180}>
-                  <a href={SOURCE} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                    <XStack items="center" gap={7}>
-                      <GitBranch size={18} color={paint.ink} />
-                      <SizableText fontSize={16} fontWeight="700" style={{ color: paint.ink }}>
-                        Apache-2.0 / MIT
-                      </SizableText>
-                    </XStack>
-                  </a>
-                  <SizableText fontSize={12.5} style={{ color: paint.dim }}>
-                    Open source · factory.hanzo.ai/hanzoai/team
-                  </SizableText>
-                </YStack>
-              </XStack>
-
-              {/* Live Selected Feature Callout */}
-              <YStack
-                id="pricing"
-                width="100%"
-                maxW={860}
-                p={20}
-                rounded={14}
-                borderWidth={1}
-                gap={8}
-                style={{ backgroundColor: paint.card, borderColor: paint.border }}
-              >
-                <XStack items="center" justify="space-between" flexWrap="wrap" gap={8}>
-                  <SizableText fontSize={15} fontWeight="600" style={{ color: paint.ink }}>
-                    {activeCaptionTitle}
-                  </SizableText>
-                  <a href={START} style={{ textDecoration: 'none' }}>
-                    <SizableText fontSize={12.5} fontWeight="500" style={{ color: paint.mute }}>
-                      Included from $15/mo · Team bundles from $20/seat →
-                    </SizableText>
                   </a>
                 </XStack>
-                <SizableText fontSize={13.5} lineHeight={21} style={{ color: paint.mute }}>
-                  {activeCaptionBody}
-                </SizableText>
               </YStack>
-
-              <SkillQuickstartCard />
-            </YStack>
+            </div>
           </YStack>
+        </YStack>
 
-          {/* RIGHT RAIL: Sticky Sign Up, Demo, Downloads & Links (when signed in) */}
-          {rightRail ? (
-            <YStack
-              width={224}
-              shrink={0}
-              px={16}
-              py={16}
-              gap={24}
-              style={{
-                position: 'sticky' as const,
-                top: 60,
-                height: 'calc(100dvh - 60px)',
-              }}
-              data-testid="landing-right-rail"
-            >
-              <YStack gap={10}>
-                {signUpCta}
-                {demoCta}
-              </YStack>
-
-              {downloadLinks}
-
-              {siteLinks}
-            </YStack>
-          ) : null}
-        </XStack>
-
-        {/* CANONICAL HANZO FOOTER */}
         <TeamLandingFooter isLight={isLight} skillUrl={HANZO_SKILL_URL} />
       </YStack>
     </Theme>
-  )
-}
-
-function LandingNavRow({
-  icon: Icon,
-  label,
-  active,
-  onPress,
-}: {
-  icon: Glyph
-  label: string
-  active: boolean
-  onPress: () => void
-}) {
-  return (
-    <XStack
-      {...press(onPress, label)}
-      height={30}
-      px={8}
-      gap={9}
-      rounded={7}
-      items="center"
-      style={{ backgroundColor: active ? paint.rowActive : 'transparent' }}
-      hoverStyle={active ? undefined : { background: paint.rowHover }}
-    >
-      <Icon size={14} color={active ? paint.ink : paint.dim} />
-      <SizableText
-        fontSize={13}
-        fontWeight={active ? '600' : '400'}
-        style={{ color: active ? paint.ink : paint.mute }}
-        numberOfLines={1}
-      >
-        {label}
-      </SizableText>
-    </XStack>
   )
 }

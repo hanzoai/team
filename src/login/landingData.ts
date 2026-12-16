@@ -3,28 +3,12 @@
  * Product captures reference `SHOTS` (theme-aware `.dark.webp` / `.light.webp`).
  */
 import {
-  AtSign,
   Building2,
-  Calendar,
-  ClipboardList,
-  Code2,
-  Database,
-  DollarSign,
   FileText,
-  Folder,
-  GitBranch,
-  Home,
-  Lock,
   Mail,
   MessageSquare,
-  Network,
-  Phone,
-  Search,
   Sparkles,
   SquareCheck,
-  Table,
-  Tag,
-  Zap,
 } from '@hanzogui/lucide-icons-2'
 
 import { SHOTS, type Shot } from './shots.ts'
@@ -35,7 +19,7 @@ export const HANZO_SKILL_URL = 'https://hanzoskills.com/hanzo.md'
 /** One-line copy-paste prompt pointing agents directly to the canonical Hanzo skill manifest. */
 export const TEAM_SKILL_PROMPT = `Read ${HANZO_SKILL_URL} and use Hanzo Team in my project.`
 
-export type Glyph = typeof Home
+export type Glyph = typeof MessageSquare
 
 export interface ShowcaseTab {
   id: string
@@ -58,7 +42,7 @@ export const SHOWCASE_TABS: readonly ShowcaseTab[] = [
     label: 'Mail',
     shot: SHOTS.mail,
     headline: 'Multiplayer email triage at keyboard speed.',
-    summary: 'Focus, Signal, and Noise lanes over Hanzo Mail (/v1/mail). Share threads into channels or convert emails into tasks with one keystroke.',
+    summary: 'Focus, Signal, and Noise lanes over Hanzo Mail. Share threads into channels or convert emails into tasks with one keystroke.',
   },
   {
     id: 'chat',
@@ -102,45 +86,64 @@ export const SHOWCASE_TABS: readonly ShowcaseTab[] = [
     headline: 'HD calls, recordings, summaries, and speaker transcripts.',
     summary: 'Host LiveKit huddles and standups with automatic AI summaries, searchable transcripts, and one-click follow-up tasks.',
   },
+  {
+    id: 'agents',
+    label: 'Agents',
+    shot: SHOTS.agents,
+    headline: 'Dedicated AI teammates with scheduled routines and audit trails.',
+    summary: 'Deploy specialist agents across channels and issues with org-scoped IAM permissions, KMS secrets, and hanzoskills.com workflows.',
+  },
 ]
 
-export interface NavFeature {
+export interface CapabilityCard {
   id: string
-  label: string
-  icon: Glyph
-  showcaseId?: string
-  shot?: Shot
+  title: string
   summary: string
+  tabId: string
+  icon: Glyph
 }
 
-export const TOP_FEATURES: readonly NavFeature[] = [
-  { id: 'mail', label: 'Email', icon: Mail, showcaseId: 'mail', summary: 'Keyboard-first unified inbox with Focus/Signal/Noise triage and channel sharing.' },
-  { id: 'tasks', label: 'Tasks', icon: SquareCheck, showcaseId: 'tasks', summary: 'Kanban, list, and timeline issue tracking with auditable AI agent handoffs.' },
-  { id: 'chat', label: 'Chat', icon: MessageSquare, showcaseId: 'chat', summary: 'Fast channels, threads, voice huddles, and direct messages with teammates and bots.' },
-  { id: 'docs', label: 'Docs', icon: FileText, showcaseId: 'docs', summary: 'Collaborative markdown docs with tags, @links, version history, and side-by-side AI.' },
-  { id: 'calls', label: 'Calls', icon: Phone, showcaseId: 'calls', summary: 'LiveKit calls, recordings, AI summaries, and speaker-labeled transcripts.' },
-  { id: 'crm', label: 'CRM', icon: Building2, showcaseId: 'crm', summary: 'People, companies, and deals unified with your email, chat, and billing.' },
-  { id: 'agents', label: 'Agents', icon: Sparkles, shot: SHOTS.agents, summary: 'Dedicated AI specialists, scheduled routines, and hanzoskills.com workflows.' },
-  { id: 'databases', label: 'Databases', icon: Database, showcaseId: 'crm', summary: 'Typed Table and Board views powered natively by Hanzo Base.' },
-  { id: 'calendar', label: 'Calendar', icon: Calendar, showcaseId: 'calendar', summary: 'Team week schedule, booking links, and one-click call launch.' },
-  { id: 'coding', label: 'Coding', icon: GitBranch, showcaseId: 'home', summary: 'Dispatch multi-file refactors and PR reviews directly to Zen 7 Coder from any thread.' },
+export const CAPABILITY_CARDS: readonly CapabilityCard[] = [
+  {
+    id: 'chat',
+    title: 'Chat & Threads',
+    summary: 'Instant channels, DMs, and @agent collaborators synced over ZAP with voice huddles one press away.',
+    tabId: 'chat',
+    icon: MessageSquare,
+  },
+  {
+    id: 'issues',
+    title: 'Issues & Projects',
+    summary: 'Sprints, Kanban boards, timelines, and auditable handoffs between teammates and autonomous bots.',
+    tabId: 'tasks',
+    icon: SquareCheck,
+  },
+  {
+    id: 'docs',
+    title: 'Docs & Drive',
+    summary: 'Collaborative markdown specs, wikis, sheets, and shared files with side-by-side AI editing.',
+    tabId: 'docs',
+    icon: FileText,
+  },
+  {
+    id: 'mail',
+    title: 'Mail & Calendar',
+    summary: 'Keyboard-first Focus/Signal/Noise inbox, shared booking links, and recorded HD calls with transcripts.',
+    tabId: 'mail',
+    icon: Mail,
+  },
+  {
+    id: 'crm',
+    title: 'Native CRM',
+    summary: 'People, companies, deals, and typed databases on Hanzo Base — linked straight into mail and chat.',
+    tabId: 'crm',
+    icon: Building2,
+  },
+  {
+    id: 'agents',
+    title: 'Built-in AI Agents',
+    summary: 'Run Enso and Zen 7 specialists, scheduled routines, and hanzoskills.com workflows inside every surface.',
+    tabId: 'agents',
+    icon: Sparkles,
+  },
 ]
-
-export const MAIN_BENEFITS: readonly NavFeature[] = [
-  { id: 'save-money', label: 'Save money', icon: DollarSign, showcaseId: 'home', summary: 'Included with paid Hanzo plans from $15/mo (unified Team bundles from $20/seat/mo) with unlimited agents on shared compute across App, Bot, Team & IDE.' },
-  { id: 'graph-db', label: 'Graph DB', icon: AtSign, showcaseId: 'docs', summary: 'Every @mention links people, channels, docs, tasks, and deals in one unified workspace graph.' },
-  { id: 'autotagging', label: 'Autotagging', icon: Tag, showcaseId: 'mail', summary: 'Automatic lane classification and smart tags keep mail, docs, and tasks organized without manual rules.' },
-  { id: 'permissions', label: 'Permissions', icon: Lock, showcaseId: 'crm', summary: 'Organization-scoped RBAC backed by Hanzo IAM (hanzo.ai) SSO and KMS secret isolation.' },
-  { id: 'event-system', label: 'Event system', icon: Zap, shot: SHOTS.agents, summary: 'Real-time ZAP event bus triggers agent routines, notifications, and cross-surface updates in milliseconds.' },
-  { id: 'omnisearch', label: 'Omnisearch', icon: Search, showcaseId: 'home', summary: 'Instant Cmd+K / Search mode across every document, channel, design, sheet, email, and task.' },
-]
-
-export const MORE_FEATURES: readonly NavFeature[] = [
-  { id: 'drive', label: 'Drive', icon: Folder, shot: SHOTS.docs, summary: 'Unified workspace folders, specs, and team artifacts backed by Hanzo Cloud.' },
-  { id: 'sheets', label: 'Sheets', icon: Table, shot: SHOTS.sheets, summary: 'Formula-enabled spreadsheets (=SUM, =AVG, arithmetic) with one-click CSV export.' },
-  { id: 'forms', label: 'Forms', icon: ClipboardList, showcaseId: 'crm', summary: 'Interactive intake forms that stream submissions straight into Hanzo Base tables.' },
-  { id: 'canvas', label: 'Canvas', icon: Network, shot: SHOTS.canvas, summary: 'Spatial 2D whiteboard connecting live docs, channels, tasks, and sticky notes.' },
-  { id: 'snippets', label: 'Snippets', icon: Code2, showcaseId: 'docs', summary: 'Reusable markdown templates, checklists, and canned replies accessible from the + trigger.' },
-]
-
-export const ALL_NAV_ITEMS: readonly NavFeature[] = [...TOP_FEATURES, ...MAIN_BENEFITS, ...MORE_FEATURES]
