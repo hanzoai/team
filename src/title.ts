@@ -1,7 +1,7 @@
 /**
  * Canonical browser tab titles per workspace route.
  */
-export const DEFAULT_TITLE = 'Hanzo Team — Multiplayer for superintelligence.'
+export const DEFAULT_TITLE = 'Hanzo Team | A workspace for people and AI agents'
 
 export function titleFor(pathname: string): string {
   const clean = (pathname || '/').replace(/\/+$/, '') || '/'
