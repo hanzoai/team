@@ -13,7 +13,7 @@ concurrency:
 jobs:
   playwright-e2e:
     name: Anti-Mock & Live-Contract E2E (Chromium)
-    runs-on: ubuntu-24.04
+    runs-on: linux-amd64
     steps:
       - uses: actions/checkout@v4
 
