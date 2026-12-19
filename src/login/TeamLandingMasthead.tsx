@@ -137,7 +137,7 @@ export function TeamLandingMasthead({
             {isLight ? <Moon size={14} color={paint.mute} /> : <Sun size={14} color={paint.mute} />}
           </XStack>
 
-          <a href="/login" style={{ textDecoration: 'none' }}>
+          <a href="/login" style={{ textDecoration: 'none', borderRadius: 9999 }}>
             <XStack
               height={34}
               px={14}
@@ -149,6 +149,8 @@ export function TeamLandingMasthead({
                 backgroundColor: 'transparent',
                 borderColor: 'var(--team-landing-outline-border)',
                 boxSizing: 'border-box',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
               }}
               hoverStyle={{ background: paint.hover }}
               data-testid="masthead-signin"

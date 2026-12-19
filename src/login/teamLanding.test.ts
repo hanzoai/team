@@ -40,6 +40,16 @@ test('TeamLandingMasthead renders canonical hanzo SVG wordmark left, 24px paddin
     'Sign in button must have transparent background (outline, not solid white fill)',
   )
   assert.doesNotMatch(MASTHEAD_SRC, /composerAccent/, 'masthead Sign in must not use solid composerAccent fill')
+  assert.match(
+    MASTHEAD_SRC,
+    /<a href="\/login" style=\{\{[^}]*borderRadius:\s*9999[^}]*\}\}>/,
+    'Sign in link must be round too, so its focus ring follows the pill',
+  )
+  assert.match(
+    MASTHEAD_SRC,
+    /rounded=\{round\.pill\}[\s\S]*?backdropFilter:\s*'blur\(16px\)'[\s\S]*?WebkitBackdropFilter:\s*'blur\(16px\)'[\s\S]*?data-testid="masthead-signin"/,
+    'Sign in must be a floating pill: round.pill with a 16px backdrop blur',
+  )
 })
 
 test('TeamLanding renders full-height dynamic topology hero without left rail and mounts SignInPanel beside it', () => {
